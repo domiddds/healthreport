@@ -8,6 +8,7 @@ import {
   Eye,
   Flame,
   Footprints,
+  Home,
   Images,
   Loader2,
   X,
@@ -77,6 +78,37 @@ const NAV_ITEMS: {
   },
 ];
 
+// Exact geometry for the desktop 368x696 phone stage when switching to Home overview
+const STAGE_W = 368;
+const STAGE_H = 696;
+const HOME_CARD_GAP = 12;
+const HOME_CARD_W = (STAGE_W - HOME_CARD_GAP) / 2; // 178px
+const HOME_SCALE = HOME_CARD_W / STAGE_W; // ~0.4837
+const HOME_CARD_H = STAGE_H * HOME_SCALE; // ~336.65px
+
+const HOME_POSITIONS: Record<DashboardTab, { x: number; y: number; ringClass: string; label: string }> = {
+  steps: {
+    x: 0,
+    y: 0,
+    ringClass: 'hover:ring-2 hover:ring-[#6AD86D]',
+    label: 'Steps',
+  },
+  calories: {
+    x: HOME_CARD_W + HOME_CARD_GAP,
+    y: 0,
+    ringClass: 'hover:ring-2 hover:ring-[#F05252]',
+    label: 'Calories',
+  },
+  intensity: {
+    x: (STAGE_W - HOME_CARD_W) / 2,
+    y: HOME_CARD_H + HOME_CARD_GAP,
+    ringClass: 'hover:ring-2 hover:ring-[#60A5FA]',
+    label: 'Intensity Minutes',
+  },
+};
+
+const ALL_TABS: DashboardTab[] = ['steps', 'calories', 'intensity'];
+
 async function waitFrames(ms = 90): Promise<void> {
   if (typeof document !== 'undefined' && 'fonts' in document) {
     try {
@@ -110,6 +142,7 @@ export const PhonePreviewPane: React.FC<PhonePreviewPaneProps> = ({
   onExportStatusChange,
 }) => {
   const [timeRange, setTimeRange] = useState<TimeRange>('1d');
+  const [isHomeView, setIsHomeView] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [exporting, setExporting] = useState<'single' | 'date' | 'zip' | 'preview' | null>(null);
   const [zipProgress, setZipProgress] = useState<{ current: number; total: number } | null>(
@@ -340,12 +373,13 @@ export const PhonePreviewPane: React.FC<PhonePreviewPaneProps> = ({
         >
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
-            const active = activeTab === item.id;
+            const active = !isHomeView && activeTab === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => {
+                  setIsHomeView(false);
                   onTabChange(item.id);
                   setShowHelp(false);
                 }}
@@ -364,150 +398,281 @@ export const PhonePreviewPane: React.FC<PhonePreviewPaneProps> = ({
               </button>
             );
           })}
+
+          <div className="w-8 h-px bg-slate-200/90 my-0.5" aria-hidden="true" />
+
+          <button
+            type="button"
+            onClick={() => {
+              setIsHomeView((prev) => !prev);
+              setShowHelp(false);
+            }}
+            aria-pressed={isHomeView}
+            title="Home overview (all 3 screens)"
+            className={`w-[58px] h-[62px] rounded-xl flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              isHomeView
+                ? 'bg-neutral-950 text-white shadow-md ring-1 ring-neutral-900'
+                : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+            }`}
+          >
+            <Home className="w-5 h-5" />
+            <span className="text-[11px] font-medium leading-none whitespace-nowrap">
+              Home
+            </span>
+          </button>
         </nav>
 
         {/* Phone Screen Container */}
         <div className="flex flex-col items-center w-full h-full xl:w-auto xl:h-auto">
-          <div className="relative w-full h-full xl:w-auto xl:h-auto xl:rounded-[44px] xl:bg-[#18181B] xl:p-[10px] xl:shadow-[0_24px_60px_-20px_rgba(15,23,42,0.45)] xl:ring-1 xl:ring-white/10">
-            {/* Side hardware buttons decoration (desktop only) */}
-            <div className="hidden xl:block absolute -left-[2.5px] top-28 w-[3px] h-9 bg-[#2A2A2E] rounded-l-sm" />
-            <div className="hidden xl:block absolute -left-[2.5px] top-40 w-[3px] h-12 bg-[#2A2A2E] rounded-l-sm" />
-            <div className="hidden xl:block absolute -right-[2.5px] top-36 w-[3px] h-14 bg-[#2A2A2E] rounded-r-sm" />
-
-            {/* Clean Exportable Phone Screen (no time / battery bar on top) */}
-            <div
-              ref={phoneScreenRef}
-              className="relative w-full h-full xl:w-[348px] xl:h-[676px] xl:rounded-[35px] bg-black overflow-hidden flex flex-col"
-            >
-              {/* On tablet width, cap content column nicely centered inside pitch black canvas */}
-              <div className="flex-1 min-h-0 w-full max-w-[480px] mx-auto xl:max-w-none flex flex-col">
-                {activeTab === 'steps' && (
-                  <StepsScreen
-                    rows={rows}
-                    selectedRow={selectedRow}
-                    profile={profile}
-                    goalsMap={goalsMap}
-                    timeRange={timeRange}
-                    onTimeRangeChange={setTimeRange}
-                    onNavigateDate={onNavigateDate}
-                    canPrev={canPrev}
-                    canNext={canNext}
-                    onToggleHelp={handleRightAction}
-                    onBackCycle={onBackCycle}
-                  />
-                )}
-                {activeTab === 'calories' && (
-                  <CaloriesScreen
-                    rows={rows}
-                    selectedRow={selectedRow}
-                    profile={profile}
-                    goalsMap={goalsMap}
-                    timeRange={timeRange}
-                    onTimeRangeChange={setTimeRange}
-                    onNavigateDate={onNavigateDate}
-                    canPrev={canPrev}
-                    canNext={canNext}
-                    onToggleHelp={handleRightAction}
-                    onBackCycle={onBackCycle}
-                  />
-                )}
-                {activeTab === 'intensity' && (
-                  <IntensityScreen
-                    rows={rows}
-                    selectedRow={selectedRow}
-                    profile={profile}
-                    goalsMap={goalsMap}
-                    timeRange={timeRange}
-                    onTimeRangeChange={setTimeRange}
-                    onNavigateDate={onNavigateDate}
-                    canPrev={canPrev}
-                    canNext={canNext}
-                    onToggleHelp={handleRightAction}
-                    onBackCycle={onBackCycle}
-                  />
-                )}
-              </div>
-
-              {/* Formula & Help Sheet inside Phone (desktop) */}
-              {showHelp && (
-                <div className="absolute inset-0 bg-black/85 backdrop-blur-sm z-30 flex items-end p-4">
-                  <div className="w-full bg-[#1C1C1E] border border-[#2C2C2E] rounded-2xl p-4 text-white">
-                    <div className="flex items-center justify-between mb-2.5">
-                      <h4 className="text-[14px] font-semibold">Live Calculation Formula</h4>
-                      <button
-                        type="button"
-                        onClick={() => setShowHelp(false)}
-                        className="p-1 rounded-full hover:bg-white/10 text-white/70 cursor-pointer"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-                    <div className="space-y-2.5 text-[12px] text-[#D1D1D6] leading-relaxed">
-                      <div>
-                        <span className="text-white font-medium">Daily Steps Goal:</span>{' '}
-                        <span className="font-mono text-[#6AD86D] tabular-nums">
-                          {dayGoal.toLocaleString()}
-                        </span>
-                        {dayGoalInfo && (
-                          <div className="text-[11px] text-[#8E8E93] mt-0.5">
-                            {dayGoalInfo.reasonText}
-                          </div>
-                        )}
-                      </div>
-                      <div>
-                        <span className="text-white font-medium">Resting Calories:</span>{' '}
-                        <span className="font-mono text-[#60A5FA] tabular-nums">
-                          {cal.resting.toLocaleString()} kcal
-                        </span>
-                        <div className="text-[11px] text-[#8E8E93] mt-0.5 tabular-nums">
-                          {cal.restingIsManual
-                            ? 'Manual override (clear cell to auto-calc)'
-                            : `Estimated 2,600–2,900 kcal (${cal.nonMovingMinutes.toLocaleString()}m non-moving)`}
-                        </div>
-                      </div>
-                      <div>
-                        <span className="text-white font-medium">Active Calories:</span>{' '}
-                        <span className="font-mono text-[#F05252] tabular-nums">
-                          {cal.active.toLocaleString()} kcal
-                        </span>{' '}
-                        <div className="text-[11px] text-[#8E8E93] mt-0.5 tabular-nums">
-                          {cal.activeIsManual
-                            ? 'Manual override (clear cell to auto-calc)'
-                            : `Reference table from ${selectedRow.steps.toLocaleString()} steps`}
-                        </div>
-                      </div>
-                      <div>
-                        <span className="text-white font-medium">Intensity Minutes:</span>{' '}
-                        <span className="font-mono text-[#6AD86D] tabular-nums">
-                          {inten.total} min
-                        </span>
-                        <div className="text-[11px] text-[#8E8E93] mt-0.5 tabular-nums">
-                          Steps ({inten.stepModerate}m) + Work ({inten.workModerate}m Mod,{' '}
-                          {inten.workVigorous}m Vig ×2)
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+          {/* Phone / Tablet View: Pure full-screen single dashboard */}
+          <div className="xl:hidden relative w-full h-full bg-black overflow-hidden flex flex-col">
+            <div className="flex-1 min-h-0 w-full max-w-[480px] mx-auto flex flex-col">
+              {activeTab === 'steps' && (
+                <StepsScreen
+                  rows={rows}
+                  selectedRow={selectedRow}
+                  profile={profile}
+                  goalsMap={goalsMap}
+                  timeRange={timeRange}
+                  onTimeRangeChange={setTimeRange}
+                  onNavigateDate={onNavigateDate}
+                  canPrev={canPrev}
+                  canNext={canNext}
+                  onToggleHelp={handleRightAction}
+                  onBackCycle={onBackCycle}
+                />
+              )}
+              {activeTab === 'calories' && (
+                <CaloriesScreen
+                  rows={rows}
+                  selectedRow={selectedRow}
+                  profile={profile}
+                  goalsMap={goalsMap}
+                  timeRange={timeRange}
+                  onTimeRangeChange={setTimeRange}
+                  onNavigateDate={onNavigateDate}
+                  canPrev={canPrev}
+                  canNext={canNext}
+                  onToggleHelp={handleRightAction}
+                  onBackCycle={onBackCycle}
+                />
+              )}
+              {activeTab === 'intensity' && (
+                <IntensityScreen
+                  rows={rows}
+                  selectedRow={selectedRow}
+                  profile={profile}
+                  goalsMap={goalsMap}
+                  timeRange={timeRange}
+                  onTimeRangeChange={setTimeRange}
+                  onNavigateDate={onNavigateDate}
+                  canPrev={canPrev}
+                  canNext={canNext}
+                  onToggleHelp={handleRightAction}
+                  onBackCycle={onBackCycle}
+                />
               )}
             </div>
           </div>
 
-          {/* Download Controls Below Phone (desktop only) */}
-          <div className="hidden xl:flex mt-4 items-center gap-2">
-            <button
-              type="button"
-              onClick={downloadSingleScreen}
-              disabled={exporting !== null}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-white border border-slate-300 text-slate-800 hover:bg-slate-50 transition-colors shadow-sm disabled:opacity-60 cursor-pointer whitespace-nowrap"
-            >
-              {exporting === 'single' ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Download className="w-3.5 h-3.5" />
-              )}
-              Screen
-            </button>
+          {/* Desktop View (xl+): Animated single-screen / Home 3-screen overview stage */}
+          <div
+            className="hidden xl:block relative shrink-0"
+            style={{ width: STAGE_W, height: STAGE_H }}
+          >
+            {ALL_TABS.map((tabId) => {
+              const isFocused = activeTab === tabId;
+              const homePos = HOME_POSITIONS[tabId];
+              const cardTransform = isHomeView
+                ? `translate(${homePos.x}px, ${homePos.y}px) scale(${HOME_SCALE})`
+                : undefined;
+
+              return (
+                <div
+                  key={tabId}
+                  onClick={
+                    isHomeView
+                      ? () => {
+                          onTabChange(tabId);
+                          setIsHomeView(false);
+                          setShowHelp(false);
+                        }
+                      : undefined
+                  }
+                  role={isHomeView ? 'button' : undefined}
+                  tabIndex={isHomeView ? 0 : undefined}
+                  onKeyDown={
+                    isHomeView
+                      ? (e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onTabChange(tabId);
+                            setIsHomeView(false);
+                            setShowHelp(false);
+                          }
+                        }
+                      : undefined
+                  }
+                  aria-hidden={!isHomeView && !isFocused}
+                  aria-label={isHomeView ? `Open ${homePos.label} screen` : undefined}
+                  title={isHomeView ? `Click to open ${homePos.label}` : undefined}
+                  style={{
+                    width: STAGE_W,
+                    height: STAGE_H,
+                    transformOrigin: 'top left',
+                    transform: cardTransform,
+                  }}
+                  className={`absolute top-0 left-0 rounded-[44px] bg-[#18181B] p-[10px] shadow-[0_24px_60px_-20px_rgba(15,23,42,0.45)] ring-1 ring-white/10 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    isHomeView
+                      ? `opacity-100 z-10 cursor-pointer ${homePos.ringClass}`
+                      : isFocused
+                        ? 'opacity-100 z-20'
+                        : 'opacity-0 z-0 pointer-events-none'
+                  }`}
+                >
+                  {/* Side hardware buttons decoration */}
+                  <div className="absolute -left-[2.5px] top-28 w-[3px] h-9 bg-[#2A2A2E] rounded-l-sm" />
+                  <div className="absolute -left-[2.5px] top-40 w-[3px] h-12 bg-[#2A2A2E] rounded-l-sm" />
+                  <div className="absolute -right-[2.5px] top-36 w-[3px] h-14 bg-[#2A2A2E] rounded-r-sm" />
+
+                  {/* Clean Exportable Phone Screen (no time / battery bar on top) */}
+                  <div
+                    ref={isFocused ? phoneScreenRef : undefined}
+                    className={`relative w-[348px] h-[676px] rounded-[35px] bg-black overflow-hidden flex flex-col ${
+                      isHomeView ? 'pointer-events-none select-none' : ''
+                    }`}
+                  >
+                    {tabId === 'steps' && (
+                      <StepsScreen
+                        rows={rows}
+                        selectedRow={selectedRow}
+                        profile={profile}
+                        goalsMap={goalsMap}
+                        timeRange={timeRange}
+                        onTimeRangeChange={setTimeRange}
+                        onNavigateDate={onNavigateDate}
+                        canPrev={canPrev}
+                        canNext={canNext}
+                        onToggleHelp={handleRightAction}
+                        onBackCycle={onBackCycle}
+                      />
+                    )}
+                    {tabId === 'calories' && (
+                      <CaloriesScreen
+                        rows={rows}
+                        selectedRow={selectedRow}
+                        profile={profile}
+                        goalsMap={goalsMap}
+                        timeRange={timeRange}
+                        onTimeRangeChange={setTimeRange}
+                        onNavigateDate={onNavigateDate}
+                        canPrev={canPrev}
+                        canNext={canNext}
+                        onToggleHelp={handleRightAction}
+                        onBackCycle={onBackCycle}
+                      />
+                    )}
+                    {tabId === 'intensity' && (
+                      <IntensityScreen
+                        rows={rows}
+                        selectedRow={selectedRow}
+                        profile={profile}
+                        goalsMap={goalsMap}
+                        timeRange={timeRange}
+                        onTimeRangeChange={setTimeRange}
+                        onNavigateDate={onNavigateDate}
+                        canPrev={canPrev}
+                        canNext={canNext}
+                        onToggleHelp={handleRightAction}
+                        onBackCycle={onBackCycle}
+                      />
+                    )}
+
+                    {/* Formula & Help Sheet inside Phone (desktop single view) */}
+                    {showHelp && !isHomeView && isFocused && (
+                      <div className="absolute inset-0 bg-black/85 backdrop-blur-sm z-30 flex items-end p-4">
+                        <div className="w-full bg-[#1C1C1E] border border-[#2C2C2E] rounded-2xl p-4 text-white">
+                          <div className="flex items-center justify-between mb-2.5">
+                            <h4 className="text-[14px] font-semibold">Live Calculation Formula</h4>
+                            <button
+                              type="button"
+                              onClick={() => setShowHelp(false)}
+                              className="p-1 rounded-full hover:bg-white/10 text-white/70 cursor-pointer"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+                          <div className="space-y-2.5 text-[12px] text-[#D1D1D6] leading-relaxed">
+                            <div>
+                              <span className="text-white font-medium">Daily Steps Goal:</span>{' '}
+                              <span className="font-mono text-[#6AD86D] tabular-nums">
+                                {dayGoal.toLocaleString()}
+                              </span>
+                              {dayGoalInfo && (
+                                <div className="text-[11px] text-[#8E8E93] mt-0.5">
+                                  {dayGoalInfo.reasonText}
+                                </div>
+                              )}
+                            </div>
+                            <div>
+                              <span className="text-white font-medium">Resting Calories:</span>{' '}
+                              <span className="font-mono text-[#60A5FA] tabular-nums">
+                                {cal.resting.toLocaleString()} kcal
+                              </span>
+                              <div className="text-[11px] text-[#8E8E93] mt-0.5 tabular-nums">
+                                {cal.restingIsManual
+                                  ? 'Manual override (clear cell to auto-calc)'
+                                  : `Estimated 2,600–2,900 kcal (${cal.nonMovingMinutes.toLocaleString()}m non-moving)`}
+                              </div>
+                            </div>
+                            <div>
+                              <span className="text-white font-medium">Active Calories:</span>{' '}
+                              <span className="font-mono text-[#F05252] tabular-nums">
+                                {cal.active.toLocaleString()} kcal
+                              </span>{' '}
+                              <div className="text-[11px] text-[#8E8E93] mt-0.5 tabular-nums">
+                                {cal.activeIsManual
+                                  ? 'Manual override (clear cell to auto-calc)'
+                                  : `Reference table from ${selectedRow.steps.toLocaleString()} steps`}
+                              </div>
+                            </div>
+                            <div>
+                              <span className="text-white font-medium">Intensity Minutes:</span>{' '}
+                              <span className="font-mono text-[#6AD86D] tabular-nums">
+                                {inten.total} min
+                              </span>
+                              <div className="text-[11px] text-[#8E8E93] mt-0.5 tabular-nums">
+                                Steps ({inten.stepModerate}m) + Work ({inten.workModerate}m Mod,{' '}
+                                {inten.workVigorous}m Vig ×2)
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Download Controls Below Phone (desktop only; adapts smoothly in Home view) */}
+          <div className="hidden xl:flex mt-4 items-center justify-center gap-2 transition-all duration-300">
+            {!isHomeView && (
+              <button
+                type="button"
+                onClick={downloadSingleScreen}
+                disabled={exporting !== null}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-white border border-slate-300 text-slate-800 hover:bg-slate-50 transition-colors shadow-sm disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              >
+                {exporting === 'single' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                Screen
+              </button>
+            )}
 
             <button
               type="button"
