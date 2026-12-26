@@ -3,6 +3,7 @@ export type DashboardTab = 'steps' | 'calories' | 'intensity';
 export type TimeRange = '1d' | '7d' | '4w' | '1y';
 
 export interface UserProfile {
+  name: string;
   age: number;
   weightKg: number;
   heightCm: number;

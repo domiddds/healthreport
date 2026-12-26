@@ -353,6 +353,24 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
               />
             </label>
 
+            <label className="flex flex-col gap-1">
+              <span className="text-[13px] font-bold text-slate-800">
+                Name
+              </span>
+              <input
+                type="text"
+                value={profile.name}
+                placeholder="Fanny Yolan Tamba"
+                onChange={(e) =>
+                  onProfileChange({
+                    ...profile,
+                    name: e.target.value,
+                  })
+                }
+                className="w-[200px] sm:w-[210px] h-9 px-2.5 bg-white border border-slate-400 rounded-md text-[14px] font-bold text-slate-950 placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/35 focus:border-emerald-700"
+              />
+            </label>
+
             <div className="h-9 px-3 flex items-center gap-1.5 border-l border-slate-300">
               <span className="text-[13px] font-semibold text-slate-700 whitespace-nowrap">
                 Resting BMR:

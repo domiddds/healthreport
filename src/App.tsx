@@ -9,6 +9,7 @@ import {
   computeDailyGoals,
   estimateKmFromSteps,
   exportRowsToCsv,
+  formatDailyReportBaseName,
   nextDateString,
   normalizeEntry,
   parseCsvToRows,
@@ -29,6 +30,10 @@ function loadInitialProfile(): UserProfile {
     if (!raw) return DEFAULT_PROFILE;
     const parsed = JSON.parse(raw);
     return {
+      name:
+        typeof parsed.name === 'string' && parsed.name.trim()
+          ? parsed.name
+          : DEFAULT_PROFILE.name,
       age: Number(parsed.age) || DEFAULT_PROFILE.age,
       weightKg: Number(parsed.weightKg) || DEFAULT_PROFILE.weightKg,
       heightCm: Number(parsed.heightCm) || DEFAULT_PROFILE.heightCm,
@@ -359,7 +364,7 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `fitness-log-${selectedRow.date}.csv`;
+    link.download = `${formatDailyReportBaseName(profile.name, selectedRow.date)}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };

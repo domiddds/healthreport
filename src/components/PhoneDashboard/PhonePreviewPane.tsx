@@ -20,9 +20,12 @@ import {
   UserProfile,
 } from '../../types/fitness';
 import {
+  DEFAULT_PROFILE,
   calculateCaloriesBreakdown,
   calculateIntensityMinutes,
+  formatDailyReportBaseName,
   formatGarminLongDate,
+  formatZipReportFilename,
 } from '../../utils/calculations';
 import { CaloriesScreen } from './CaloriesScreen';
 import { IntensityScreen } from './IntensityScreen';
@@ -179,8 +182,14 @@ export const PhonePreviewPane: React.FC<PhonePreviewPaneProps> = ({
         pixelRatio: 3,
         backgroundColor: '#000000',
       });
+      const tabLabel =
+        activeTab === 'steps'
+          ? 'Steps'
+          : activeTab === 'calories'
+            ? 'Calories'
+            : 'Intensity';
       const link = document.createElement('a');
-      link.download = `garmin-${activeTab}-${selectedRow.date}.png`;
+      link.download = `${formatDailyReportBaseName(profile.name, selectedRow.date)} - ${tabLabel}.png`;
       link.href = dataUrl;
       link.click();
       showSavedFeedback(`Saved ${activeTab} (${selectedRow.date})`);
@@ -204,7 +213,7 @@ export const PhonePreviewPane: React.FC<PhonePreviewPaneProps> = ({
         backgroundColor: '#0A0A0C',
       });
       const link = document.createElement('a');
-      link.download = `fitness-report-${selectedRow.date}.png`;
+      link.download = `${formatDailyReportBaseName(profile.name, selectedRow.date)}.png`;
       link.href = dataUrl;
       link.click();
       showSavedFeedback(`Saved ${selectedRow.date} report`);
@@ -246,7 +255,7 @@ export const PhonePreviewPane: React.FC<PhonePreviewPaneProps> = ({
   const downloadFromPreview = () => {
     if (!previewDataUrl) return;
     const link = document.createElement('a');
-    link.download = `fitness-report-${selectedRow.date}.png`;
+    link.download = `${formatDailyReportBaseName(profile.name, selectedRow.date)}.png`;
     link.href = previewDataUrl;
     link.click();
     showSavedFeedback(`Saved ${selectedRow.date} report`);
@@ -286,25 +295,21 @@ export const PhonePreviewPane: React.FC<PhonePreviewPaneProps> = ({
 
         const count = (seenDates.get(row.date) ?? 0) + 1;
         seenDates.set(row.date, count);
-        const filename =
-          count === 1
-            ? `fitness-report-${row.date}.png`
-            : `fitness-report-${row.date}-${count}.png`;
+        const baseName = formatDailyReportBaseName(profile.name, row.date);
+        const filename = count === 1 ? `${baseName}.png` : `${baseName} (${count}).png`;
 
         zip.file(filename, blob);
       }
 
-      const firstDate = targetRows[0]?.date ?? 'start';
-      const lastDate = targetRows[targetRows.length - 1]?.date ?? 'end';
       const zipBlob = await zip.generateAsync({ type: 'blob' });
       const url = URL.createObjectURL(zipBlob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = activeMonth
-        ? `fitness-reports-${activeMonth}.zip`
-        : firstDate === lastDate
-          ? `fitness-reports-${firstDate}.zip`
-          : `fitness-reports-${firstDate}_to_${lastDate}.zip`;
+      link.download = formatZipReportFilename(
+        profile.name,
+        targetRows.map((r) => r.date),
+        activeMonth
+      );
       link.click();
       URL.revokeObjectURL(url);
       showSavedFeedback(
@@ -626,7 +631,7 @@ export const PhonePreviewPane: React.FC<PhonePreviewPaneProps> = ({
             </div>
             <div className="text-right shrink-0">
               <div className="text-[22px] font-semibold tracking-tight leading-snug text-white whitespace-nowrap">
-                Fanny Yolan Tamba
+                {profile.name.trim() || DEFAULT_PROFILE.name}
               </div>
               <div className="text-[12px] text-[#8E8E93] tabular-nums leading-snug mt-1 whitespace-nowrap">
                 Age <span className="font-bold">{profile.age}</span>, Weight{' '}

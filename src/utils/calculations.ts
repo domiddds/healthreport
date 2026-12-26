@@ -986,12 +986,98 @@ function splitCsvLine(line: string): string[] {
 }
 
 export const DEFAULT_PROFILE: UserProfile = {
+  name: 'Fanny Yolan Tamba',
   age: 30,
   weightKg: 77,
   heightCm: 179,
   initialStepGoal: 3390,
   weeklyIntensityGoal: 150,
 };
+
+function parseLocalDateParts(dateStr: string): {
+  year: number;
+  monthIndex: number;
+  day: number;
+  monthLong: string;
+} | null {
+  const match = dateStr.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const monthIndex = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  if (monthIndex < 0 || monthIndex > 11 || day < 1 || day > 31) return null;
+  const date = new Date(year, monthIndex, day);
+  return {
+    year,
+    monthIndex,
+    day,
+    monthLong: date.toLocaleString('en-US', { month: 'long' }),
+  };
+}
+
+export function sanitizeReportName(name?: string): string {
+  const cleaned = (name ?? '')
+    .replace(/[\\/:*?"<>|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned || DEFAULT_PROFILE.name;
+}
+
+export function formatDailyReportBaseName(name: string | undefined, dateStr: string): string {
+  const safeName = sanitizeReportName(name);
+  const parts = parseLocalDateParts(dateStr);
+  if (!parts) {
+    return `Fitness Report of ${safeName}, ${dateStr}`;
+  }
+  return `Fitness Report of ${safeName}, ${parts.day} ${parts.monthLong} ${parts.year}`;
+}
+
+export function formatZipReportFilename(
+  name: string | undefined,
+  targetDates: string[],
+  activeMonth?: string | null
+): string {
+  const safeName = sanitizeReportName(name);
+
+  if (activeMonth && /^\d{4}-\d{2}$/.test(activeMonth)) {
+    const [yStr, mStr] = activeMonth.split('-');
+    const year = Number(yStr);
+    const monthIndex = Number(mStr) - 1;
+    if (monthIndex >= 0 && monthIndex <= 11) {
+      const monthLong = new Date(year, monthIndex, 1).toLocaleString('en-US', {
+        month: 'long',
+      });
+      return `Fitness Report of ${safeName}, ${monthLong} ${year}.zip`;
+    }
+  }
+
+  const sorted = [...targetDates].sort((a, b) => a.localeCompare(b));
+  if (sorted.length === 0) {
+    return `Fitness Report of ${safeName}.zip`;
+  }
+
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+  if (first === last) {
+    return `${formatDailyReportBaseName(safeName, first)}.zip`;
+  }
+
+  const startParts = parseLocalDateParts(first);
+  const endParts = parseLocalDateParts(last);
+  if (!startParts || !endParts) {
+    return `Fitness Report of ${safeName}, ${first}-${last}.zip`;
+  }
+
+  if (startParts.year === endParts.year && startParts.monthIndex === endParts.monthIndex) {
+    return `Fitness Report of ${safeName}, ${startParts.monthLong} ${startParts.year}.zip`;
+  }
+
+  if (startParts.year === endParts.year) {
+    return `Fitness Report of ${safeName}, ${startParts.monthLong}-${endParts.monthLong} ${startParts.year}.zip`;
+  }
+
+  return `Fitness Report of ${safeName}, ${startParts.monthLong} ${startParts.year}-${endParts.monthLong} ${endParts.year}.zip`;
+}
 
 export const INITIAL_ROWS: DailyEntry[] = [
   {
