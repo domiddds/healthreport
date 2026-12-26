@@ -111,6 +111,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
   onSelectZipMonth,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const tableScrollRef = useRef<HTMLDivElement>(null);
   const footerScrollRef = useRef<HTMLDivElement>(null);
   const [activeCell, setActiveCell] = useState<ActiveCell>({
     rowId: selectedRowId,
@@ -140,11 +141,14 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
 
   const restingCalories = useMemo(() => calculateRestingCalories(profile), [profile]);
 
+  // Display newest dates at the top while keeping calculations chronological ascending
+  const displayRows = useMemo(() => [...rows].reverse(), [rows]);
+
   const selectedRowIndex = Math.max(
     0,
-    rows.findIndex((r) => r.id === activeCell.rowId)
+    displayRows.findIndex((r) => r.id === activeCell.rowId)
   );
-  const activeRow = rows[selectedRowIndex] ?? rows[0];
+  const activeRow = displayRows[selectedRowIndex] ?? displayRows[0];
   const activeColIdx = Math.max(
     0,
     NAV_COLUMNS.indexOf(activeCell.colKey as (typeof NAV_COLUMNS)[number])
@@ -217,9 +221,9 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
   }, [rows, goalsMap, profile]);
 
   const focusCell = (rowIndex: number, colIndex: number) => {
-    const clampedRow = Math.max(0, Math.min(rows.length - 1, rowIndex));
+    const clampedRow = Math.max(0, Math.min(displayRows.length - 1, rowIndex));
     const clampedCol = Math.max(0, Math.min(NAV_COLUMNS.length - 1, colIndex));
-    const targetRow = rows[clampedRow];
+    const targetRow = displayRows[clampedRow];
     const targetCol = NAV_COLUMNS[clampedCol];
     if (!targetRow) return;
     setActiveCell({ rowId: targetRow.id, colKey: targetCol });
@@ -444,7 +448,14 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={onAddRow}
+            onClick={() => {
+              onAddRow();
+              requestAnimationFrame(() => {
+                if (tableScrollRef.current) {
+                  tableScrollRef.current.scrollTop = 0;
+                }
+              });
+            }}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[13px] font-bold bg-emerald-700 text-white hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
@@ -508,6 +519,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
 
       {/* Scrollable Excel Grid */}
       <div
+        ref={tableScrollRef}
         onScroll={(e) => {
           if (footerScrollRef.current) {
             footerScrollRef.current.scrollLeft = e.currentTarget.scrollLeft;
@@ -647,10 +659,10 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
           </thead>
 
           <tbody>
-            {rows.map((row, rowIdx) => {
+            {displayRows.map((row, rowIdx) => {
               const isSelected = row.id === selectedRowId;
-              const isOldest = rowIdx === 0;
               const goalInfo = goalsMap.get(row.id);
+              const isOldest = Boolean(goalInfo?.isBase);
               const dayGoal = goalInfo?.goal ?? profile.initialStepGoal;
               const inten = calculateIntensityMinutes(row);
               const cal = calculateCaloriesBreakdown(row, profile);
