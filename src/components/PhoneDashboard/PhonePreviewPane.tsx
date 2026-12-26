@@ -22,7 +22,6 @@ import {
 import {
   calculateCaloriesBreakdown,
   calculateIntensityMinutes,
-  calculateRestingCalories,
   formatGarminLongDate,
 } from '../../utils/calculations';
 import { CaloriesScreen } from './CaloriesScreen';
@@ -151,7 +150,6 @@ export const PhonePreviewPane: React.FC<PhonePreviewPaneProps> = ({
     () => calculateIntensityMinutes(selectedRow),
     [selectedRow]
   );
-  const bmr = useMemo(() => calculateRestingCalories(profile), [profile]);
   const dayGoalInfo = goalsMap.get(selectedRow.id);
   const dayGoal = dayGoalInfo?.goal ?? profile.initialStepGoal;
 
@@ -440,12 +438,14 @@ export const PhonePreviewPane: React.FC<PhonePreviewPaneProps> = ({
                         )}
                       </div>
                       <div>
-                        <span className="text-white font-medium">Resting Calories (BMR):</span>{' '}
+                        <span className="text-white font-medium">Resting Calories:</span>{' '}
                         <span className="font-mono text-[#60A5FA] tabular-nums">
-                          {bmr.toLocaleString()} kcal
+                          {cal.resting.toLocaleString()} kcal
                         </span>
-                        <div className="text-[11px] text-[#8E8E93] font-mono mt-0.5">
-                          10×{profile.weightKg} + 6.25×{profile.heightCm} − 5×{profile.age} + 5
+                        <div className="text-[11px] text-[#8E8E93] mt-0.5 tabular-nums">
+                          {cal.restingIsManual
+                            ? 'Manual override (clear cell to auto-calc)'
+                            : `Estimated 2,600–2,900 kcal (${cal.nonMovingMinutes.toLocaleString()}m non-moving)`}
                         </div>
                       </div>
                       <div>
@@ -453,7 +453,11 @@ export const PhonePreviewPane: React.FC<PhonePreviewPaneProps> = ({
                         <span className="font-mono text-[#F05252] tabular-nums">
                           {cal.active.toLocaleString()} kcal
                         </span>{' '}
-                        (Total − Resting)
+                        <div className="text-[11px] text-[#8E8E93] mt-0.5 tabular-nums">
+                          {cal.activeIsManual
+                            ? 'Manual override (clear cell to auto-calc)'
+                            : `Reference table from ${selectedRow.steps.toLocaleString()} steps`}
+                        </div>
                       </div>
                       <div>
                         <span className="text-white font-medium">Intensity Minutes:</span>{' '}

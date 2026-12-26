@@ -6,7 +6,6 @@ import { ActivityEntry, DashboardTab, DailyEntry, UserProfile } from './types/fi
 import {
   DEFAULT_PROFILE,
   INITIAL_ROWS,
-  calculateRestingCalories,
   computeDailyGoals,
   estimateKmFromSteps,
   exportRowsToCsv,
@@ -170,6 +169,38 @@ export default function App() {
             km: Number(num.toFixed(2)),
           };
         }
+        if (field === 'activeCalories') {
+          const str = String(rawValue).trim();
+          if (str === '') {
+            return {
+              ...row,
+              activeCaloriesManual: false,
+              activeCalories: undefined,
+            };
+          }
+          const num = Math.max(0, Math.round(Number(str) || 0));
+          return {
+            ...row,
+            activeCaloriesManual: true,
+            activeCalories: num,
+          };
+        }
+        if (field === 'restingCalories') {
+          const str = String(rawValue).trim();
+          if (str === '') {
+            return {
+              ...row,
+              restingCaloriesManual: false,
+              restingCalories: undefined,
+            };
+          }
+          const num = Math.max(0, Math.round(Number(str) || 0));
+          return {
+            ...row,
+            restingCaloriesManual: true,
+            restingCalories: num,
+          };
+        }
         return {
           ...row,
           [field]: rawValue,
@@ -186,7 +217,7 @@ export default function App() {
           id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           name: '',
           length: 35,
-          time: row.activities.length === 0 ? row.workPeak || '18:00' : '19:00',
+          time: '07:00',
         };
         return {
           ...row,
@@ -229,16 +260,17 @@ export default function App() {
 
   const handleAddRow = () => {
     const newId = `row-${Date.now()}`;
-    const bmr = calculateRestingCalories(profile);
     const newEntry: DailyEntry = {
       id: newId,
       date: nextDateString(rows),
       steps: 5000,
       km: estimateKmFromSteps(5000, profile.heightCm),
       kmManual: false,
-      caloriesBurned: bmr + 480,
-      workStart: '09:00',
-      workPeak: '13:30',
+      caloriesBurned: 0,
+      activeCaloriesManual: false,
+      restingCaloriesManual: false,
+      workStart: '07:00',
+      workPeak: '12:00',
       workEnd: '17:30',
       workIntensity: 35,
       activities: [],

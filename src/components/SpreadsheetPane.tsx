@@ -51,13 +51,29 @@ interface SpreadsheetPaneProps {
   onDownloadReport?: () => void;
 }
 
-const COLUMN_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M'];
+const COLUMN_LETTERS = [
+  'A',
+  'B',
+  'C',
+  'D',
+  'E',
+  'F',
+  'G',
+  'H',
+  'I',
+  'J',
+  'K',
+  'L',
+  'M',
+  'N',
+];
 const NAV_COLUMNS = [
   'date',
   'goal',
   'steps',
   'km',
-  'caloriesBurned',
+  'activeCalories',
+  'restingCalories',
   'intensityFormula',
   'workStart',
   'workPeak',
@@ -123,8 +139,14 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
         return activeRow.kmManual
           ? `${activeRow.km} km (manual override — clear to auto-calc from Height & Steps)`
           : `=ROUND(Steps * (${profile.heightCm} * 0.455 / 100000), 1)   →  ${activeRow.km} km`;
-      case 'caloriesBurned':
-        return `${cal.total.toLocaleString()} kcal   (Resting ${cal.resting.toLocaleString()} + Active ${cal.active.toLocaleString()})`;
+      case 'activeCalories':
+        return cal.activeIsManual
+          ? `${cal.active.toLocaleString()} kcal Active (manual override — clear to auto-calc from Steps reference table)`
+          : `=STEPS_CAL_TABLE(${activeRow.steps.toLocaleString()} steps, ${activeRow.workIntensity}% intensity)   →  ${cal.active.toLocaleString()} kcal Active (Total ${cal.total.toLocaleString()} kcal)`;
+      case 'restingCalories':
+        return cal.restingIsManual
+          ? `${cal.resting.toLocaleString()} kcal Resting (manual override — clear to auto-calc from non-moving time)`
+          : `=RESTING_RANGE(2600..2900, ${cal.nonMovingMinutes.toLocaleString()}m non-moving / ${cal.movingMinutes}m moving)   →  ${cal.resting.toLocaleString()} kcal Resting (Total ${cal.total.toLocaleString()} kcal)`;
       case 'workIntensity':
         return `${activeRow.workIntensity}% approx. moving intensity (Work span: ${Math.round((inten.workDurationMin / 60) * 10) / 10} hrs)`;
       case 'steps':
@@ -133,7 +155,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
       case 'activityLength':
       case 'activityTime':
         return activeRow.activities.length === 0
-          ? 'No activity entered — defaults to ordinary Walking activity on phone report.'
+          ? 'No activity entered — defaults to ordinary Walking (35 min @ 07:00) on phone report.'
           : `${activeRow.activities.length} logged ${activeRow.activities.length === 1 ? 'activity' : 'activities'} for ${activeRow.date}`;
       default: {
         const key = activeCell.colKey as keyof DailyEntry;
@@ -145,7 +167,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
 
   const totals = useMemo(() => {
     if (rows.length === 0) {
-      return { avgGoal: 0, avgSteps: 0, totalKm: 0, avgCal: 0, totalIntensity: 0 };
+      return { avgGoal: 0, avgSteps: 0, totalKm: 0, avgActive: 0, avgResting: 0, totalIntensity: 0 };
     }
     const sumGoal = rows.reduce(
       (s, r) => s + (goalsMap.get(r.id)?.goal ?? profile.initialStepGoal),
@@ -153,16 +175,18 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
     );
     const sumSteps = rows.reduce((s, r) => s + r.steps, 0);
     const sumKm = rows.reduce((s, r) => s + r.km, 0);
-    const sumCal = rows.reduce((s, r) => s + r.caloriesBurned, 0);
+    const sumActive = rows.reduce((s, r) => s + calculateCaloriesBreakdown(r, profile).active, 0);
+    const sumResting = rows.reduce((s, r) => s + calculateCaloriesBreakdown(r, profile).resting, 0);
     const sumInt = rows.reduce((s, r) => s + calculateIntensityMinutes(r).total, 0);
     return {
       avgGoal: Math.round(sumGoal / rows.length),
       avgSteps: Math.round(sumSteps / rows.length),
       totalKm: Number(sumKm.toFixed(1)),
-      avgCal: Math.round(sumCal / rows.length),
+      avgActive: Math.round(sumActive / rows.length),
+      avgResting: Math.round(sumResting / rows.length),
       totalIntensity: sumInt,
     };
-  }, [rows, goalsMap, profile.initialStepGoal]);
+  }, [rows, goalsMap, profile]);
 
   const focusCell = (rowIndex: number, colIndex: number) => {
     const clampedRow = Math.max(0, Math.min(rows.length - 1, rowIndex));
@@ -421,7 +445,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
 
       {/* Scrollable Excel Grid */}
       <div className="flex-1 min-h-0 overflow-auto sheet-scroll bg-white">
-        <table className="w-full border-collapse table-fixed min-w-[1208px] text-[13.5px]">
+        <table className="w-full border-collapse table-fixed min-w-[1300px] text-[13.5px]">
           <thead className="sticky top-0 z-20 select-none">
             {/* Row 0: Excel Column Letters */}
             <tr className="bg-slate-200/75 text-[12px] font-bold text-slate-700">
@@ -430,15 +454,16 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
               <th className="w-[82px] h-6 border-r border-b border-slate-400/70">B</th>
               <th className="w-[78px] h-6 border-r border-b border-slate-400/70">C</th>
               <th className="w-[62px] h-6 border-r border-b border-slate-400/70">D</th>
-              <th className="w-[84px] h-6 border-r border-b border-slate-400/70">E</th>
-              <th className="w-[96px] h-6 border-r border-b border-slate-400/70">F</th>
-              <th className="w-[80px] h-6 border-r border-b border-slate-400/70">G</th>
+              <th className="w-[82px] h-6 border-r border-b border-slate-400/70">E</th>
+              <th className="w-[82px] h-6 border-r border-b border-slate-400/70">F</th>
+              <th className="w-[96px] h-6 border-r border-b border-slate-400/70">G</th>
               <th className="w-[80px] h-6 border-r border-b border-slate-400/70">H</th>
               <th className="w-[80px] h-6 border-r border-b border-slate-400/70">I</th>
-              <th className="w-[72px] h-6 border-r border-b border-slate-400/70">J</th>
-              <th className="w-[144px] h-6 border-r border-b border-slate-400/70">K</th>
-              <th className="w-[66px] h-6 border-r border-b border-slate-400/70">L</th>
-              <th className="w-[82px] h-6 border-r border-b border-slate-400/70">M</th>
+              <th className="w-[80px] h-6 border-r border-b border-slate-400/70">J</th>
+              <th className="w-[72px] h-6 border-r border-b border-slate-400/70">K</th>
+              <th className="w-[144px] h-6 border-r border-b border-slate-400/70">L</th>
+              <th className="w-[66px] h-6 border-r border-b border-slate-400/70">M</th>
+              <th className="w-[82px] h-6 border-r border-b border-slate-400/70">N</th>
               <th className="w-[62px] h-6 border-b border-slate-400/70" />
             </tr>
 
@@ -463,12 +488,10 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
                 Steps
               </th>
               <th
-                rowSpan={2}
-                className="border-r border-b border-slate-400/80 px-1.5 py-1.5 text-center leading-tight bg-rose-100 text-rose-950"
+                colSpan={2}
+                className="border-r border-b border-slate-400/80 px-2 py-1.5 text-center bg-rose-100 text-rose-950"
               >
-                Calories
-                <br />
-                Burned
+                Calories Burned
               </th>
               <th
                 rowSpan={2}
@@ -499,8 +522,8 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
               </th>
             </tr>
 
-            {/* Row 2: Sub-headers underneath Steps, Work, and Activity */}
-            <tr className="bg-slate-100 text-[12.5px] font-bold text-slate-900">
+            {/* Row 2: Sub-headers underneath Steps, Calories Burned, Work, and Activity */}
+            <tr className="bg-slate-100 text-[12px] font-bold text-slate-900">
               <th
                 className="border-r border-b border-slate-400/80 px-1.5 py-1.5 text-right bg-emerald-100/70"
                 title="Referenced from Daily Steps Goal input above; adapts automatically"
@@ -512,6 +535,18 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
               </th>
               <th className="border-r border-b border-slate-400/80 px-1.5 py-1.5 text-right bg-emerald-50">
                 KM
+              </th>
+              <th
+                className="border-r border-b border-slate-400/80 px-1.5 py-1.5 text-right bg-rose-50 leading-tight"
+                title="Auto-calculated from daily steps reference table (clear cell to reset)"
+              >
+                Active Calories
+              </th>
+              <th
+                className="border-r border-b border-slate-400/80 px-1.5 py-1.5 text-right bg-rose-50/75 leading-tight"
+                title="Auto-calculated 2,600–2,900 kcal from non-moving time (clear cell to reset)"
+              >
+                Resting Calories
               </th>
               <th className="border-r border-b border-slate-400/80 px-1 py-1.5 text-center bg-amber-50">
                 Start
@@ -547,6 +582,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
               const goalInfo = goalsMap.get(row.id);
               const dayGoal = goalInfo?.goal ?? profile.initialStepGoal;
               const inten = calculateIntensityMinutes(row);
+              const cal = calculateCaloriesBreakdown(row, profile);
               const isLowIntensity = inten.total < 30;
               const dow = getDayOfWeek(row.date);
               const isWeekend = dow === 0 || dow === 6;
@@ -738,33 +774,71 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
                               />
                             </td>
 
-                            {/* Calories Burned */}
+                            {/* Active Calories (auto from Steps table; editable override) */}
                             <td
                               rowSpan={span}
-                              className={`border-r ${weekendRowBorder} p-0 align-middle ${cellOutline(
-                                row.id,
-                                'caloriesBurned'
-                              )}`}
+                              className={`border-r ${weekendRowBorder} p-0 align-middle ${
+                                cal.activeIsManual ? '' : 'bg-rose-50/60'
+                              } ${cellOutline(row.id, 'activeCalories')}`}
                             >
                               <input
-                                data-cell={`${row.id}:caloriesBurned`}
+                                data-cell={`${row.id}:activeCalories`}
                                 type="number"
                                 min={0}
-                                max={20000}
-                                value={row.caloriesBurned}
+                                max={10000}
+                                value={cal.active}
+                                title={
+                                  cal.activeIsManual
+                                    ? 'Manual override (clear cell to revert to Steps table)'
+                                    : `Auto from ${row.steps.toLocaleString()} steps (clear or edit to override)`
+                                }
                                 onFocus={() => {
-                                  setActiveCell({ rowId: row.id, colKey: 'caloriesBurned' });
+                                  setActiveCell({ rowId: row.id, colKey: 'activeCalories' });
                                   onSelectRow(row.id);
                                 }}
                                 onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 4)}
                                 onChange={(e) =>
-                                  onUpdateCell(
-                                    row.id,
-                                    'caloriesBurned',
-                                    Math.max(0, Number(e.target.value) || 0)
-                                  )
+                                  onUpdateCell(row.id, 'activeCalories', e.target.value)
                                 }
-                                className="cell-input w-full h-10 px-2 bg-transparent text-right text-[14px] tabular-nums font-bold text-slate-950 focus:outline-none"
+                                className={`cell-input w-full h-10 px-2 bg-transparent text-right text-[14px] tabular-nums focus:outline-none ${
+                                  cal.activeIsManual
+                                    ? 'text-slate-950 font-bold'
+                                    : 'text-rose-900 italic font-medium'
+                                }`}
+                              />
+                            </td>
+
+                            {/* Resting Calories (auto 2600-2900 from non-moving time; editable override) */}
+                            <td
+                              rowSpan={span}
+                              className={`border-r ${weekendRowBorder} p-0 align-middle ${
+                                cal.restingIsManual ? '' : 'bg-rose-50/40'
+                              } ${cellOutline(row.id, 'restingCalories')}`}
+                            >
+                              <input
+                                data-cell={`${row.id}:restingCalories`}
+                                type="number"
+                                min={0}
+                                max={10000}
+                                value={cal.resting}
+                                title={
+                                  cal.restingIsManual
+                                    ? 'Manual override (clear cell to revert to non-moving estimate)'
+                                    : `Auto 2,600–2,900 kcal (${cal.nonMovingMinutes.toLocaleString()}m non-moving)`
+                                }
+                                onFocus={() => {
+                                  setActiveCell({ rowId: row.id, colKey: 'restingCalories' });
+                                  onSelectRow(row.id);
+                                }}
+                                onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 5)}
+                                onChange={(e) =>
+                                  onUpdateCell(row.id, 'restingCalories', e.target.value)
+                                }
+                                className={`cell-input w-full h-10 px-2 bg-transparent text-right text-[14px] tabular-nums focus:outline-none ${
+                                  cal.restingIsManual
+                                    ? 'text-slate-950 font-bold'
+                                    : 'text-blue-900 italic font-medium'
+                                }`}
                               />
                             </td>
 
@@ -787,7 +861,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
                                   setActiveCell({ rowId: row.id, colKey: 'intensityFormula' });
                                   onSelectRow(row.id);
                                 }}
-                                onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 5)}
+                                onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 6)}
                                 title={`${
                                   isLowIntensity ? 'Warning: under 30 min — ' : ''
                                 }${inten.moderate} Moderate + ${inten.vigorous} Vigorous (×2) = ${inten.total} min`}
@@ -829,7 +903,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
                                   setActiveCell({ rowId: row.id, colKey: 'workStart' });
                                   onSelectRow(row.id);
                                 }}
-                                onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 6)}
+                                onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 7)}
                                 onChange={(e) => onUpdateCell(row.id, 'workStart', e.target.value)}
                                 className="cell-input w-full h-10 px-1.5 bg-transparent text-center text-[13px] tabular-nums font-medium text-slate-950 focus:outline-none"
                               />
@@ -851,7 +925,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
                                   setActiveCell({ rowId: row.id, colKey: 'workPeak' });
                                   onSelectRow(row.id);
                                 }}
-                                onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 7)}
+                                onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 8)}
                                 onChange={(e) => onUpdateCell(row.id, 'workPeak', e.target.value)}
                                 className="cell-input w-full h-10 px-1.5 bg-transparent text-center text-[13px] tabular-nums font-medium text-slate-950 focus:outline-none"
                               />
@@ -873,7 +947,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
                                   setActiveCell({ rowId: row.id, colKey: 'workEnd' });
                                   onSelectRow(row.id);
                                 }}
-                                onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 8)}
+                                onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 9)}
                                 onChange={(e) => onUpdateCell(row.id, 'workEnd', e.target.value)}
                                 className="cell-input w-full h-10 px-1.5 bg-transparent text-center text-[13px] tabular-nums font-medium text-slate-950 focus:outline-none"
                               />
@@ -898,7 +972,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
                                     setActiveCell({ rowId: row.id, colKey: 'workIntensity' });
                                     onSelectRow(row.id);
                                   }}
-                                  onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 9)}
+                                  onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 10)}
                                   onChange={(e) =>
                                     onUpdateCell(
                                       row.id,
@@ -934,7 +1008,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
                                     setActiveCell({ rowId: row.id, colKey: 'activityName' });
                                     onSelectRow(row.id);
                                   }}
-                                  onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 10)}
+                                  onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 11)}
                                   onChange={(e) =>
                                     onUpdateActivity(row.id, act.id, 'name', e.target.value)
                                   }
@@ -1011,7 +1085,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
                                 setActiveCell({ rowId: row.id, colKey: 'activityLength' });
                                 onSelectRow(row.id);
                               }}
-                              onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 11)}
+                              onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 12)}
                               onChange={(e) =>
                                 onUpdateActivity(
                                   row.id,
@@ -1025,7 +1099,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
                           ) : (
                             <div
                               className="h-9.5 px-2 flex items-center justify-end text-[12.5px] font-medium italic text-slate-600 select-none tabular-nums"
-                              title="Default Walking duration (above 30 min)"
+                              title="Default Walking duration (35 min before edited)"
                             >
                               {Math.max(35, Math.min(60, Math.round(row.steps / 450)))}
                             </div>
@@ -1047,15 +1121,18 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
                                 setActiveCell({ rowId: row.id, colKey: 'activityTime' });
                                 onSelectRow(row.id);
                               }}
-                              onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 12)}
+                              onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 13)}
                               onChange={(e) =>
                                 onUpdateActivity(row.id, act.id, 'time', e.target.value)
                               }
                               className="cell-input w-full h-9.5 px-1.5 bg-transparent text-center text-[13px] tabular-nums font-medium text-slate-950 focus:outline-none"
                             />
                           ) : (
-                            <div className="h-9.5 px-1.5 flex items-center justify-center text-[12.5px] font-medium text-slate-600 select-none">
-                              {row.workPeak || '—'}
+                            <div
+                              className="h-9.5 px-1.5 flex items-center justify-center text-[12.5px] font-medium italic text-slate-600 select-none tabular-nums"
+                              title="Default Activity Time (07:00 before edited)"
+                            >
+                              07:00
                             </div>
                           )}
                         </td>
@@ -1119,14 +1196,17 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
               <td className="border-r border-slate-300 px-2 text-right font-bold text-emerald-950">
                 {totals.totalKm}
               </td>
-              <td className="border-r border-slate-300 px-2 text-right font-bold text-rose-950">
-                {totals.avgCal.toLocaleString()}
+              <td className="border-r border-slate-300 px-2 text-right font-bold text-rose-950 bg-rose-50/50">
+                {totals.avgActive.toLocaleString()}
+              </td>
+              <td className="border-r border-slate-300 px-2 text-right font-bold text-blue-950 bg-rose-50/30">
+                {totals.avgResting.toLocaleString()}
               </td>
               <td className="border-r border-slate-300 px-2 text-right font-bold text-sky-950 bg-sky-50/80">
                 {totals.totalIntensity} min
               </td>
               <td colSpan={8} className="px-3 text-[13px] font-medium text-slate-700">
-                Daily goal references top input & adapts automatically. Soft-shaded cells are read-only.
+                Active calories follow the steps table; resting estimates 2,600–2,900 kcal from non-moving time.
               </td>
             </tr>
           </tfoot>

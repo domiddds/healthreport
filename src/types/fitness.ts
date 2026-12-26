@@ -24,6 +24,10 @@ export interface DailyEntry {
   km: number;
   kmManual: boolean; // If false, auto-recalculated from steps & height
   caloriesBurned: number;
+  activeCalories?: number;
+  activeCaloriesManual?: boolean;
+  restingCalories?: number;
+  restingCaloriesManual?: boolean;
   workStart: string; // HH:MM
   workPeak: string; // HH:MM
   workEnd: string; // HH:MM
@@ -56,6 +60,10 @@ export interface CaloriesBreakdown {
   total: number;
   resting: number;
   active: number;
+  movingMinutes: number;
+  nonMovingMinutes: number;
+  activeIsManual: boolean;
+  restingIsManual: boolean;
 }
 
 export interface ActivityBreakdown {
