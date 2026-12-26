@@ -21,6 +21,7 @@ interface StepsScreenProps {
   canNext: boolean;
   onToggleHelp: () => void;
   onBackCycle: () => void;
+  fullHeight?: boolean;
 }
 
 const RANGES: TimeRange[] = ['1d', '7d', '4w', '1y'];
@@ -37,6 +38,7 @@ export const StepsScreen: React.FC<StepsScreenProps> = ({
   canNext,
   onToggleHelp,
   onBackCycle,
+  fullHeight = false,
 }) => {
   const goalInfo = goalsMap.get(selectedRow.id);
   const goal = goalInfo?.goal ?? profile.initialStepGoal;
@@ -60,24 +62,30 @@ export const StepsScreen: React.FC<StepsScreenProps> = ({
   );
 
   return (
-    <div className="flex flex-col h-full bg-black text-white select-none">
+    <div
+      className={`flex flex-col bg-black text-white select-none ${
+        fullHeight ? 'min-h-[773px] w-full' : 'h-full'
+      }`}
+    >
       {/* Top Garmin App Bar */}
-      <div className="flex items-center justify-between px-4 pt-5 pb-3">
-        <div className="flex items-center gap-3.5">
+      <div className="flex items-center justify-between gap-2 px-4 pt-5 pb-3 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBackCycle}
             aria-label="Next dashboard page"
-            className="p-1 -ml-1 rounded-full hover:bg-white/10 transition-colors cursor-pointer"
+            className="p-1 -ml-1 rounded-full hover:bg-white/10 transition-colors cursor-pointer shrink-0"
           >
             <ArrowLeft className="w-5 h-5 text-white stroke-[2]" />
           </button>
-          <h2 className="text-[19px] font-medium tracking-[-0.01em]">Steps</h2>
+          <h2 className="text-[19px] font-medium tracking-[-0.01em] whitespace-nowrap shrink-0">
+            Steps
+          </h2>
         </div>
         <button
           type="button"
           onClick={onToggleHelp}
-          className="text-[12.5px] font-medium tracking-wider text-white/90 hover:text-white px-1 py-1 cursor-pointer"
+          className="text-[12.5px] font-medium tracking-wider text-white/90 hover:text-white px-1 py-1 cursor-pointer whitespace-nowrap shrink-0"
         >
           HELP
         </button>
@@ -105,18 +113,18 @@ export const StepsScreen: React.FC<StepsScreenProps> = ({
       </div>
 
       {/* Date Navigation Row */}
-      <div className="flex items-center justify-between px-5 pb-3">
+      <div className="flex items-center justify-between gap-1.5 px-3.5 pb-3 shrink-0">
         <button
           type="button"
           onClick={() => onNavigateDate(-1)}
           disabled={!canPrev}
           aria-label="Previous date"
-          className="w-7 h-7 rounded-full bg-[#2A2A2D] flex items-center justify-center text-white/85 disabled:opacity-30 hover:bg-[#3A3A3E] transition-colors cursor-pointer"
+          className="w-7 h-7 rounded-full bg-[#2A2A2D] flex items-center justify-center text-white/85 disabled:opacity-30 hover:bg-[#3A3A3E] transition-colors cursor-pointer shrink-0"
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
 
-        <span className="text-[14.5px] font-semibold tracking-[-0.01em] text-white">
+        <span className="flex-1 text-center text-[13.5px] font-semibold tracking-[-0.01em] text-white whitespace-nowrap">
           {timeRange === '1d' ? formatGarminLongDate(selectedRow.date) : rangeSummary.label}
         </span>
 
@@ -125,48 +133,56 @@ export const StepsScreen: React.FC<StepsScreenProps> = ({
           onClick={() => onNavigateDate(1)}
           disabled={!canNext}
           aria-label="Next date"
-          className="w-7 h-7 rounded-full bg-[#2A2A2D] flex items-center justify-center text-white/85 disabled:opacity-30 hover:bg-[#3A3A3E] transition-colors cursor-pointer"
+          className="w-7 h-7 rounded-full bg-[#2A2A2D] flex items-center justify-center text-white/85 disabled:opacity-30 hover:bg-[#3A3A3E] transition-colors cursor-pointer shrink-0"
         >
           <ChevronRight className="w-4 h-4" />
         </button>
       </div>
 
       {timeRange === '1d' ? (
-        <div className="flex-1 overflow-y-auto phone-scroll px-4 pb-6">
+        <div
+          className={`flex-1 px-4 pb-6 ${
+            fullHeight ? '' : 'overflow-y-auto phone-scroll'
+          }`}
+        >
           {/* Center Progress Ring */}
           <div className="flex flex-col items-center pt-1 pb-3">
             <StepsProgressRing steps={selectedRow.steps} goal={goal} />
 
-            <div className="mt-3 text-[13.5px] text-[#B0B0B5] tabular-nums">
+            <div className="mt-3 text-[13.5px] text-[#B0B0B5] tabular-nums whitespace-nowrap shrink-0 text-center">
               {pct}% of Goal
             </div>
 
-            <div className="mt-3.5 inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-[#5A5A5E] text-[13px] font-medium text-white">
-              <Footprints className="w-4 h-4 fill-white text-white" />
-              <span>{goalReached ? 'Daily Goal!' : `${remaining.toLocaleString()} to Goal`}</span>
+            <div className="mt-3.5 w-fit shrink-0 inline-flex items-center justify-center gap-2 px-4 py-1.5 rounded-full border border-[#5A5A5E] text-[13px] font-medium text-white whitespace-nowrap">
+              <Footprints className="w-4 h-4 fill-white text-white shrink-0" />
+              <span className="whitespace-nowrap shrink-0">
+                {goalReached ? 'Daily Goal!' : `${remaining.toLocaleString()} to Goal`}
+              </span>
             </div>
           </div>
 
           {/* 2-Column Stat Divider Row */}
           <div className="grid grid-cols-2 gap-4 mt-2 pb-5">
-            <div className="border-t border-[#2E2E30] pt-2.5">
-              <div className="text-[20px] font-normal leading-tight tabular-nums">
+            <div className="border-t border-[#2E2E30] pt-2.5 min-w-0">
+              <div className="text-[20px] font-normal leading-tight tabular-nums whitespace-nowrap">
                 {selectedRow.km.toFixed(1)}{' '}
                 <span className="text-[13px] text-[#C7C7CC]">km</span>
               </div>
-              <div className="text-[12px] text-[#8E8E93] mt-0.5">Distance</div>
+              <div className="text-[12px] text-[#8E8E93] mt-0.5 whitespace-nowrap">Distance</div>
             </div>
-            <div className="border-t border-[#2E2E30] pt-2.5">
-              <div className="text-[20px] font-normal leading-tight tabular-nums">
+            <div className="border-t border-[#2E2E30] pt-2.5 min-w-0">
+              <div className="text-[20px] font-normal leading-tight tabular-nums whitespace-nowrap">
                 {cal.total.toLocaleString()}
               </div>
-              <div className="text-[12px] text-[#8E8E93] mt-0.5">Calories</div>
+              <div className="text-[12px] text-[#8E8E93] mt-0.5 whitespace-nowrap">Calories</div>
             </div>
           </div>
 
           {/* Daily Timeline */}
           <div className="pt-1">
-            <h3 className="text-[16px] font-semibold text-white mb-2">Daily Timeline</h3>
+            <h3 className="text-[16px] font-semibold text-white mb-2 whitespace-nowrap">
+              Daily Timeline
+            </h3>
             <StepsDailyTimeline
               points={timeline.points}
               markers={timeline.markers}
@@ -180,36 +196,36 @@ export const StepsScreen: React.FC<StepsScreenProps> = ({
         <div className="flex-1 overflow-y-auto phone-scroll px-4 pb-6">
           <div className="grid grid-cols-2 gap-4 pt-3 pb-4">
             <div className="border-t border-[#2E2E30] pt-2.5">
-              <div className="text-[24px] font-normal tabular-nums leading-tight">
+              <div className="text-[24px] font-normal tabular-nums leading-tight whitespace-nowrap">
                 {rangeSummary.total.toLocaleString()}
               </div>
-              <div className="text-[12px] text-[#8E8E93] mt-0.5">Total Steps</div>
+              <div className="text-[12px] text-[#8E8E93] mt-0.5 whitespace-nowrap">Total Steps</div>
             </div>
             <div className="border-t border-[#2E2E30] pt-2.5">
-              <div className="text-[24px] font-normal tabular-nums leading-tight">
+              <div className="text-[24px] font-normal tabular-nums leading-tight whitespace-nowrap">
                 {rangeSummary.average.toLocaleString()}
               </div>
-              <div className="text-[12px] text-[#8E8E93] mt-0.5">Daily Avg</div>
+              <div className="text-[12px] text-[#8E8E93] mt-0.5 whitespace-nowrap">Daily Avg</div>
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-4 pb-5">
             <div className="border-t border-[#2E2E30] pt-2.5">
-              <div className="text-[20px] font-normal tabular-nums leading-tight">
+              <div className="text-[20px] font-normal tabular-nums leading-tight whitespace-nowrap">
                 {rangeSummary.secondaryTotal.toFixed(1)}{' '}
                 <span className="text-[13px] text-[#C7C7CC]">km</span>
               </div>
-              <div className="text-[12px] text-[#8E8E93] mt-0.5">Total Distance</div>
+              <div className="text-[12px] text-[#8E8E93] mt-0.5 whitespace-nowrap">Total Distance</div>
             </div>
             <div className="border-t border-[#2E2E30] pt-2.5">
-              <div className="text-[20px] font-normal tabular-nums leading-tight">
+              <div className="text-[20px] font-normal tabular-nums leading-tight whitespace-nowrap">
                 {goal.toLocaleString()}
               </div>
-              <div className="text-[12px] text-[#8E8E93] mt-0.5">Selected Day Goal</div>
+              <div className="text-[12px] text-[#8E8E93] mt-0.5 whitespace-nowrap">Selected Day Goal</div>
             </div>
           </div>
 
-          <h3 className="text-[16px] font-semibold text-white mb-2">
+          <h3 className="text-[16px] font-semibold text-white mb-2 whitespace-nowrap">
             Steps Overview ({timeRange})
           </h3>
           <GarminBarChart

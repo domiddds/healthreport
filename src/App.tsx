@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { FolderArchive } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FolderArchive, Loader2 } from 'lucide-react';
 import { PhonePreviewPane } from './components/PhoneDashboard/PhonePreviewPane';
 import { SpreadsheetPane } from './components/SpreadsheetPane';
 import { ActivityEntry, DashboardTab, DailyEntry, UserProfile } from './types/fitness';
@@ -69,8 +69,24 @@ export default function App() {
   });
   const [activeTab, setActiveTab] = useState<DashboardTab>('steps');
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [exportStatus, setExportStatus] = useState<{
+    isZipping: boolean;
+    progress: { current: number; total: number } | null;
+    isBusy: boolean;
+  }>({ isZipping: false, progress: null, isBusy: false });
 
   const exportTriggerRef = useRef<(() => void) | null>(null);
+
+  const handleExportStatusChange = useCallback(
+    (status: {
+      isZipping: boolean;
+      progress: { current: number; total: number } | null;
+      isBusy: boolean;
+    }) => {
+      setExportStatus(status);
+    },
+    []
+  );
 
   useEffect(() => {
     try {
@@ -169,7 +185,7 @@ export default function App() {
         const nextAct: ActivityEntry = {
           id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           name: '',
-          length: 20,
+          length: 35,
           time: row.activities.length === 0 ? row.workPeak || '18:00' : '19:00',
         };
         return {
@@ -217,8 +233,8 @@ export default function App() {
     const newEntry: DailyEntry = {
       id: newId,
       date: nextDateString(rows),
-      steps: 4500,
-      km: estimateKmFromSteps(4500, profile.heightCm),
+      steps: 5000,
+      km: estimateKmFromSteps(5000, profile.heightCm),
       kmManual: false,
       caloriesBurned: bmr + 480,
       workStart: '09:00',
@@ -299,42 +315,26 @@ export default function App() {
 
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-black xl:bg-[#F3F5F8] text-slate-900">
-      {/* Desktop-only 3-Zone Top Bar (hidden on phones and tablets for full-screen phone view) */}
+      {/* Desktop-only Top Bar (title and Download All ZIP button only) */}
       <header className="hidden xl:flex h-14 shrink-0 bg-white border-b border-slate-200 px-6 items-center justify-between gap-8">
         <div className="font-display text-[17px] font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
-          PulseSheet
+          Dominic&apos;s Health Report
         </div>
-
-        <nav className="flex items-center gap-6 text-[13.5px] font-medium">
-          {(
-            [
-              { id: 'steps', label: 'Steps' },
-              { id: 'calories', label: 'Calories' },
-              { id: 'intensity', label: 'Intensity Minutes' },
-            ] as { id: DashboardTab; label: string }[]
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`py-1 whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
-                activeTab === tab.id
-                  ? 'border-slate-900 text-slate-900'
-                  : 'border-transparent text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </nav>
 
         <button
           type="button"
           onClick={() => exportTriggerRef.current?.()}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          disabled={exportStatus.isBusy}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
         >
-          <FolderArchive className="w-3.5 h-3.5" />
-          Download All (ZIP)
+          {exportStatus.isZipping ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : (
+            <FolderArchive className="w-3.5 h-3.5" />
+          )}
+          {exportStatus.isZipping && exportStatus.progress
+            ? `Zipping ${exportStatus.progress.current}/${exportStatus.progress.total}`
+            : 'Download All (ZIP)'}
         </button>
       </header>
 
@@ -376,6 +376,7 @@ export default function App() {
           canNext={selectedIndex < sortedRows.length - 1}
           onOpenMobileSpreadsheet={() => setMobileSheetOpen(true)}
           exportTriggerRef={exportTriggerRef}
+          onExportStatusChange={handleExportStatusChange}
         />
       </main>
 

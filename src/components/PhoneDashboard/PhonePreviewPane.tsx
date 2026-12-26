@@ -1,13 +1,13 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { toBlob, toPng } from 'html-to-image';
 import JSZip from 'jszip';
 import {
   Check,
   Clock,
   Download,
+  Eye,
   Flame,
   Footprints,
-  FolderArchive,
   Images,
   Loader2,
   X,
@@ -42,6 +42,11 @@ interface PhonePreviewPaneProps {
   canNext: boolean;
   onOpenMobileSpreadsheet: () => void;
   exportTriggerRef?: React.MutableRefObject<(() => void) | null>;
+  onExportStatusChange?: (status: {
+    isZipping: boolean;
+    progress: { current: number; total: number } | null;
+    isBusy: boolean;
+  }) => void;
 }
 
 const NAV_ITEMS: {
@@ -70,8 +75,15 @@ const NAV_ITEMS: {
   },
 ];
 
-function waitFrames(ms = 90): Promise<void> {
-  return new Promise((resolve) => {
+async function waitFrames(ms = 90): Promise<void> {
+  if (typeof document !== 'undefined' && 'fonts' in document) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // ignore font readiness errors
+    }
+  }
+  await new Promise<void>((resolve) => {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         window.setTimeout(resolve, ms);
@@ -93,21 +105,43 @@ export const PhonePreviewPane: React.FC<PhonePreviewPaneProps> = ({
   canNext,
   onOpenMobileSpreadsheet,
   exportTriggerRef,
+  onExportStatusChange,
 }) => {
   const [timeRange, setTimeRange] = useState<TimeRange>('1d');
   const [showHelp, setShowHelp] = useState(false);
-  const [exporting, setExporting] = useState<'single' | 'date' | 'zip' | null>(null);
+  const [exporting, setExporting] = useState<'single' | 'date' | 'zip' | 'preview' | null>(null);
   const [zipProgress, setZipProgress] = useState<{ current: number; total: number } | null>(
     null
   );
   const [zipTargetRow, setZipTargetRow] = useState<DailyEntry | null>(null);
   const [lastSavedLabel, setLastSavedLabel] = useState<string | null>(null);
+  const [previewDataUrl, setPreviewDataUrl] = useState<string | null>(null);
+  const [previewSize, setPreviewSize] = useState<{ w: number; h: number } | null>(null);
 
   const phoneScreenRef = useRef<HTMLDivElement>(null);
   const bundleRef = useRef<HTMLDivElement>(null);
 
   const bundleRow = zipTargetRow ?? selectedRow;
-  const bundleGoal = goalsMap.get(bundleRow.id)?.goal ?? profile.initialStepGoal;
+
+  useEffect(() => {
+    onExportStatusChange?.({
+      isZipping: exporting === 'zip',
+      progress: zipProgress,
+      isBusy: exporting !== null,
+    });
+  }, [exporting, zipProgress, onExportStatusChange]);
+
+  useEffect(() => {
+    if (!previewDataUrl) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPreviewDataUrl(null);
+        setPreviewSize(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [previewDataUrl]);
 
   const cal = useMemo(
     () => calculateCaloriesBreakdown(selectedRow, profile),
@@ -183,6 +217,41 @@ export const PhonePreviewPane: React.FC<PhonePreviewPaneProps> = ({
       setZipTargetRow(null);
       setExporting(null);
     }
+  };
+
+  const openReportPreview = async () => {
+    if (!bundleRef.current || exporting) return;
+    setExporting('preview');
+    setZipTargetRow(selectedRow);
+    try {
+      await waitFrames(110);
+      const dataUrl = await toPng(bundleRef.current, {
+        cacheBust: true,
+        pixelRatio: 2,
+        backgroundColor: '#0A0A0C',
+      });
+      setPreviewDataUrl(dataUrl);
+      const img = new Image();
+      img.onload = () => {
+        setPreviewSize({ w: img.naturalWidth, h: img.naturalHeight });
+      };
+      img.src = dataUrl;
+    } catch (err) {
+      console.error('Failed to render 3-screen preview:', err);
+      showSavedFeedback('Preview failed — retry');
+    } finally {
+      setZipTargetRow(null);
+      setExporting(null);
+    }
+  };
+
+  const downloadFromPreview = () => {
+    if (!previewDataUrl) return;
+    const link = document.createElement('a');
+    link.download = `fitness-report-${selectedRow.date}.png`;
+    link.href = previewDataUrl;
+    link.click();
+    showSavedFeedback(`Saved ${selectedRow.date} report`);
   };
 
   const downloadAllDatesZip = async () => {
@@ -435,18 +504,17 @@ export const PhonePreviewPane: React.FC<PhonePreviewPaneProps> = ({
 
             <button
               type="button"
-              onClick={downloadAllDatesZip}
+              onClick={openReportPreview}
               disabled={exporting !== null}
+              title="Preview all three screens rendered as one report image"
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-slate-900 text-white hover:bg-slate-800 transition-colors shadow-sm disabled:opacity-60 cursor-pointer whitespace-nowrap"
             >
-              {exporting === 'zip' ? (
+              {exporting === 'preview' ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
-                <FolderArchive className="w-3.5 h-3.5" />
+                <Eye className="w-3.5 h-3.5" />
               )}
-              {zipProgress
-                ? `Zipping ${zipProgress.current}/${zipProgress.total}`
-                : 'All Dates (ZIP)'}
+              {exporting === 'preview' ? 'Rendering...' : 'Preview'}
             </button>
           </div>
 
@@ -459,7 +527,69 @@ export const PhonePreviewPane: React.FC<PhonePreviewPaneProps> = ({
         </div>
       </div>
 
-      {/* Hidden Offscreen 3-Screen Composite Export Stage (used for single date & batch ZIP) */}
+      {/* Rendered 3-Screen Image Preview Modal */}
+      {previewDataUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Rendered 3-screen fitness report preview"
+          onClick={() => {
+            setPreviewDataUrl(null);
+            setPreviewSize(null);
+          }}
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex flex-col p-4 sm:p-6"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex items-center justify-between gap-4 pb-3 shrink-0 max-w-6xl w-full mx-auto text-white"
+          >
+            <div className="min-w-0">
+              <h3 className="text-[15px] font-semibold tracking-tight truncate">
+                Rendered 3-Screen Report — {formatGarminLongDate(selectedRow.date)}
+              </h3>
+              {previewSize && (
+                <p className="text-xs text-white/60 tabular-nums mt-0.5">
+                  {previewSize.w} × {previewSize.h} px
+                </p>
+              )}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={downloadFromPreview}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-white text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download PNG
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPreviewDataUrl(null);
+                  setPreviewSize(null);
+                }}
+                aria-label="Close preview"
+                className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex-1 min-h-0 overflow-auto max-w-6xl w-full mx-auto flex justify-center items-start rounded-xl border border-white/10 bg-[#0A0A0C] p-3 sm:p-4"
+          >
+            <img
+              src={previewDataUrl}
+              alt={`Daily Fitness Report for ${formatGarminLongDate(selectedRow.date)}`}
+              className="w-full h-auto max-w-[1172px] rounded-lg shadow-2xl"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Hidden Offscreen 3-Screen Composite Export Stage (used for preview, single date & batch ZIP) */}
       <div
         aria-hidden="true"
         className="fixed -left-[9999px] top-0 pointer-events-none"
@@ -467,26 +597,31 @@ export const PhonePreviewPane: React.FC<PhonePreviewPaneProps> = ({
         <div
           ref={bundleRef}
           className="bg-[#0A0A0C] p-10 text-white inline-flex flex-col gap-6"
-          style={{ width: 1180 }}
+          style={{ width: 1172 }}
         >
-          <div className="flex items-end justify-between border-b border-white/10 pb-4">
-            <div>
-              <div className="text-[22px] font-semibold tracking-tight">
-                Daily Fitness Report — {bundleRow.date}
+          <div className="flex items-start justify-between gap-6 border-b border-white/10 pb-4">
+            <div className="shrink-0">
+              <div className="text-[22px] font-semibold tracking-tight leading-snug text-white whitespace-nowrap">
+                Daily Fitness Report
               </div>
-              <div className="text-[13px] text-[#A1A1A6] mt-0.5 tabular-nums">
-                {formatGarminLongDate(bundleRow.date)} · Age {profile.age} · {profile.weightKg} kg ·{' '}
-                {profile.heightCm} cm
+              <div className="text-[22px] font-semibold tracking-tight leading-snug text-white whitespace-nowrap">
+                {formatGarminLongDate(bundleRow.date)}
               </div>
             </div>
-            <div className="text-right text-[12px] text-[#8E8E93] tabular-nums">
-              Steps Goal: {bundleGoal.toLocaleString()} · Weekly Intensity Goal:{' '}
-              {profile.weeklyIntensityGoal} min
+            <div className="text-right shrink-0">
+              <div className="text-[22px] font-semibold tracking-tight leading-snug text-white whitespace-nowrap">
+                Fanny Yolan Tamba
+              </div>
+              <div className="text-[12px] text-[#8E8E93] tabular-nums leading-snug mt-1 whitespace-nowrap">
+                Age <span className="font-bold">{profile.age}</span>, Weight{' '}
+                <span className="font-bold">{profile.weightKg} kg</span>, Height{' '}
+                <span className="font-bold">{profile.heightCm} cm</span>
+              </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-6">
-            <div className="w-[348px] h-[676px] rounded-[34px] overflow-hidden border border-white/15 bg-black">
+          <div className="grid grid-cols-3 gap-6 items-start">
+            <div className="w-[348px] min-h-[773px] rounded-[34px] overflow-hidden border border-white/15 bg-black">
               <StepsScreen
                 rows={rows}
                 selectedRow={bundleRow}
@@ -499,9 +634,10 @@ export const PhonePreviewPane: React.FC<PhonePreviewPaneProps> = ({
                 canNext={false}
                 onToggleHelp={() => {}}
                 onBackCycle={() => {}}
+                fullHeight
               />
             </div>
-            <div className="w-[348px] h-[676px] rounded-[34px] overflow-hidden border border-white/15 bg-black">
+            <div className="w-[348px] min-h-[773px] rounded-[34px] overflow-hidden border border-white/15 bg-black">
               <CaloriesScreen
                 rows={rows}
                 selectedRow={bundleRow}
@@ -514,9 +650,10 @@ export const PhonePreviewPane: React.FC<PhonePreviewPaneProps> = ({
                 canNext={false}
                 onToggleHelp={() => {}}
                 onBackCycle={() => {}}
+                fullHeight
               />
             </div>
-            <div className="w-[348px] h-[676px] rounded-[34px] overflow-hidden border border-white/15 bg-black">
+            <div className="w-[348px] min-h-[773px] rounded-[34px] overflow-hidden border border-white/15 bg-black">
               <IntensityScreen
                 rows={rows}
                 selectedRow={bundleRow}
@@ -529,6 +666,7 @@ export const PhonePreviewPane: React.FC<PhonePreviewPaneProps> = ({
                 canNext={false}
                 onToggleHelp={() => {}}
                 onBackCycle={() => {}}
+                fullHeight
               />
             </div>
           </div>

@@ -272,7 +272,7 @@ export function calculateActivitiesBreakdown(row: DailyEntry): ActivityBreakdown
   );
 
   if (valid.length === 0) {
-    const defaultLen = Math.max(5, Math.min(45, Math.round(row.steps / 450)));
+    const defaultLen = Math.max(35, Math.min(60, Math.round(row.steps / 450)));
     const defaultTime = row.workPeak || '12:30';
     return [
       {
@@ -536,6 +536,19 @@ export function formatShortDate(dateStr: string): string {
     month: 'short',
     day: 'numeric',
   });
+}
+
+export function getDayOfWeek(dateStr: string): number {
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return -1;
+  return new Date(parts[0], parts[1] - 1, parts[2]).getDay();
+}
+
+export function formatWeekdayShort(dateStr: string): string {
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return '';
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  return d.toLocaleDateString('en-US', { weekday: 'short' });
 }
 
 export function formatWeekdayInitial(dateStr: string): string {

@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Copy,
   Download,
   Eye,
@@ -20,6 +21,8 @@ import {
   calculateIntensityMinutes,
   calculateRestingCalories,
   clampNumber,
+  formatWeekdayShort,
+  getDayOfWeek,
 } from '../utils/calculations';
 
 interface SpreadsheetPaneProps {
@@ -418,17 +421,17 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
 
       {/* Scrollable Excel Grid */}
       <div className="flex-1 min-h-0 overflow-auto sheet-scroll bg-white">
-        <table className="w-full border-collapse table-fixed min-w-[1160px] text-[13.5px]">
+        <table className="w-full border-collapse table-fixed min-w-[1208px] text-[13.5px]">
           <thead className="sticky top-0 z-20 select-none">
             {/* Row 0: Excel Column Letters */}
             <tr className="bg-slate-200/75 text-[12px] font-bold text-slate-700">
               <th className="w-[38px] h-6 border-r border-b border-slate-400/70 bg-slate-200" />
-              <th className="w-[126px] h-6 border-r border-b border-slate-400/70">A</th>
+              <th className="w-[164px] h-6 border-r border-b border-slate-400/70">A</th>
               <th className="w-[82px] h-6 border-r border-b border-slate-400/70">B</th>
               <th className="w-[78px] h-6 border-r border-b border-slate-400/70">C</th>
               <th className="w-[62px] h-6 border-r border-b border-slate-400/70">D</th>
               <th className="w-[84px] h-6 border-r border-b border-slate-400/70">E</th>
-              <th className="w-[86px] h-6 border-r border-b border-slate-400/70">F</th>
+              <th className="w-[96px] h-6 border-r border-b border-slate-400/70">F</th>
               <th className="w-[80px] h-6 border-r border-b border-slate-400/70">G</th>
               <th className="w-[80px] h-6 border-r border-b border-slate-400/70">H</th>
               <th className="w-[80px] h-6 border-r border-b border-slate-400/70">I</th>
@@ -544,22 +547,39 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
               const goalInfo = goalsMap.get(row.id);
               const dayGoal = goalInfo?.goal ?? profile.initialStepGoal;
               const inten = calculateIntensityMinutes(row);
+              const isLowIntensity = inten.total < 30;
+              const dow = getDayOfWeek(row.date);
+              const isWeekend = dow === 0 || dow === 6;
+              const dayShort = formatWeekdayShort(row.date);
+              const weekendRowBorder = isWeekend
+                ? 'border-t-2 border-t-amber-500 border-b-2 border-b-amber-500'
+                : 'border-b border-slate-300';
               const actRows: (ActivityEntry | null)[] =
                 row.activities.length > 0 ? row.activities : [null];
               const span = actRows.length;
 
               const rowBg = isSelected
                 ? 'bg-emerald-50/55'
-                : rowIdx % 2 === 1
-                  ? 'bg-slate-50/45 hover:bg-slate-100/70'
-                  : 'bg-white hover:bg-slate-50';
+                : isWeekend
+                  ? 'bg-amber-50/50 hover:bg-amber-50/80'
+                  : rowIdx % 2 === 1
+                    ? 'bg-slate-50/45 hover:bg-slate-100/70'
+                    : 'bg-white hover:bg-slate-50';
 
               return (
                 <React.Fragment key={row.id}>
                   {actRows.map((act, actIdx) => {
                     const isFirstAct = actIdx === 0;
-                    const borderBottomClass =
-                      actIdx === span - 1 ? 'border-slate-300' : 'border-slate-200';
+                    const isLastAct = actIdx === span - 1;
+                    const borderBottomClass = isWeekend
+                      ? isLastAct
+                        ? 'border-b-2 border-b-amber-500'
+                        : 'border-b border-slate-200'
+                      : isLastAct
+                        ? 'border-b border-slate-300'
+                        : 'border-b border-slate-200';
+                    const borderTopClass =
+                      isWeekend && isFirstAct ? 'border-t-2 border-t-amber-500' : '';
 
                     return (
                       <tr
@@ -572,41 +592,54 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
                             {/* Row Number */}
                             <td
                               rowSpan={span}
-                              className={`border-r border-b border-slate-300 text-center text-[13px] font-bold tabular-nums select-none cursor-pointer align-middle ${
+                              className={`border-r ${weekendRowBorder} text-center text-[13px] font-bold tabular-nums select-none cursor-pointer align-middle ${
                                 isSelected
                                   ? 'bg-emerald-700 text-white'
-                                  : 'bg-slate-200/70 text-slate-800'
+                                  : isWeekend
+                                    ? 'bg-amber-100 text-amber-950'
+                                    : 'bg-slate-200/70 text-slate-800'
                               }`}
                             >
                               {rowIdx + 1}
                             </td>
 
-                            {/* Date */}
+                            {/* Date with Day of Week */}
                             <td
                               rowSpan={span}
-                              className={`border-r border-b border-slate-300 p-0 align-middle ${cellOutline(
+                              className={`border-r ${weekendRowBorder} p-0 align-middle ${cellOutline(
                                 row.id,
                                 'date'
                               )}`}
                             >
-                              <input
-                                data-cell={`${row.id}:date`}
-                                type="date"
-                                value={row.date}
-                                onFocus={() => {
-                                  setActiveCell({ rowId: row.id, colKey: 'date' });
-                                  onSelectRow(row.id);
-                                }}
-                                onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 0)}
-                                onChange={(e) => onUpdateCell(row.id, 'date', e.target.value)}
-                                className="cell-input w-full h-10 px-2 bg-transparent text-[13.5px] tabular-nums font-medium text-slate-950 focus:outline-none"
-                              />
+                              <div className="flex items-center h-10 pl-1.5 pr-0.5 gap-1">
+                                <span
+                                  className={`w-[32px] text-center text-[11px] font-bold rounded py-0.5 shrink-0 select-none ${
+                                    isWeekend
+                                      ? 'bg-amber-200/80 text-amber-950'
+                                      : 'text-slate-600'
+                                  }`}
+                                >
+                                  {dayShort}
+                                </span>
+                                <input
+                                  data-cell={`${row.id}:date`}
+                                  type="date"
+                                  value={row.date}
+                                  onFocus={() => {
+                                    setActiveCell({ rowId: row.id, colKey: 'date' });
+                                    onSelectRow(row.id);
+                                  }}
+                                  onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 0)}
+                                  onChange={(e) => onUpdateCell(row.id, 'date', e.target.value)}
+                                  className="cell-input flex-1 min-w-0 h-10 px-1 bg-transparent text-[13px] tabular-nums font-medium text-slate-950 focus:outline-none"
+                                />
+                              </div>
                             </td>
 
                             {/* Adaptive Daily Steps Goal (ALL cells read-only; soft emerald background) */}
                             <td
                               rowSpan={span}
-                              className={`border-r border-b border-slate-300 p-0 align-middle bg-emerald-50/90 ${cellOutline(
+                              className={`border-r ${weekendRowBorder} p-0 align-middle bg-emerald-50/90 ${cellOutline(
                                 row.id,
                                 'goal'
                               )}`}
@@ -651,7 +684,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
                             {/* Steps */}
                             <td
                               rowSpan={span}
-                              className={`border-r border-b border-slate-300 p-0 align-middle ${cellOutline(
+                              className={`border-r ${weekendRowBorder} p-0 align-middle ${cellOutline(
                                 row.id,
                                 'steps'
                               )}`}
@@ -681,7 +714,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
                             {/* KM */}
                             <td
                               rowSpan={span}
-                              className={`border-r border-b border-slate-300 p-0 align-middle ${
+                              className={`border-r ${weekendRowBorder} p-0 align-middle ${
                                 row.kmManual ? '' : 'bg-slate-100'
                               } ${cellOutline(row.id, 'km')}`}
                             >
@@ -708,7 +741,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
                             {/* Calories Burned */}
                             <td
                               rowSpan={span}
-                              className={`border-r border-b border-slate-300 p-0 align-middle ${cellOutline(
+                              className={`border-r ${weekendRowBorder} p-0 align-middle ${cellOutline(
                                 row.id,
                                 'caloriesBurned'
                               )}`}
@@ -735,13 +768,12 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
                               />
                             </td>
 
-                            {/* Intensity Minutes (Formulated Read-Only Cell with soft sky tint) */}
+                            {/* Intensity Minutes (Formulated Read-Only Cell; red warning if < 30 min) */}
                             <td
                               rowSpan={span}
-                              className={`border-r border-b border-slate-300 p-0 bg-sky-50/95 align-middle ${cellOutline(
-                                row.id,
-                                'intensityFormula'
-                              )}`}
+                              className={`border-r ${weekendRowBorder} p-0 align-middle ${
+                                isLowIntensity ? 'bg-rose-100/90' : 'bg-sky-50/95'
+                              } ${cellOutline(row.id, 'intensityFormula')}`}
                             >
                               <div
                                 role="button"
@@ -756,13 +788,26 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
                                   onSelectRow(row.id);
                                 }}
                                 onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 5)}
-                                title={`${inten.moderate} Moderate + ${inten.vigorous} Vigorous (×2) = ${inten.total} min`}
+                                title={`${
+                                  isLowIntensity ? 'Warning: under 30 min — ' : ''
+                                }${inten.moderate} Moderate + ${inten.vigorous} Vigorous (×2) = ${inten.total} min`}
                                 className="w-full h-10 px-2 flex flex-col justify-center items-end cursor-default focus:outline-none"
                               >
-                                <span className="tabular-nums text-[14px] font-bold text-sky-950 leading-tight">
+                                <span
+                                  className={`inline-flex items-center gap-1 tabular-nums text-[14px] font-bold leading-tight whitespace-nowrap ${
+                                    isLowIntensity ? 'text-rose-700' : 'text-sky-950'
+                                  }`}
+                                >
+                                  {isLowIntensity && (
+                                    <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                                  )}
                                   {inten.total} min
                                 </span>
-                                <span className="tabular-nums text-[11px] font-semibold text-sky-900 leading-tight">
+                                <span
+                                  className={`tabular-nums text-[11px] font-semibold leading-tight ${
+                                    isLowIntensity ? 'text-rose-600' : 'text-sky-900'
+                                  }`}
+                                >
                                   {inten.moderate}m · {inten.vigorous}v
                                 </span>
                               </div>
@@ -771,7 +816,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
                             {/* Work Start */}
                             <td
                               rowSpan={span}
-                              className={`border-r border-b border-slate-300 p-0 align-middle ${cellOutline(
+                              className={`border-r ${weekendRowBorder} p-0 align-middle ${cellOutline(
                                 row.id,
                                 'workStart'
                               )}`}
@@ -793,7 +838,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
                             {/* Work Peak Time */}
                             <td
                               rowSpan={span}
-                              className={`border-r border-b border-slate-300 p-0 align-middle ${cellOutline(
+                              className={`border-r ${weekendRowBorder} p-0 align-middle ${cellOutline(
                                 row.id,
                                 'workPeak'
                               )}`}
@@ -815,7 +860,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
                             {/* Work Ends */}
                             <td
                               rowSpan={span}
-                              className={`border-r border-b border-slate-300 p-0 align-middle ${cellOutline(
+                              className={`border-r ${weekendRowBorder} p-0 align-middle ${cellOutline(
                                 row.id,
                                 'workEnd'
                               )}`}
@@ -837,7 +882,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
                             {/* Work Approx Moving Intensity (%) */}
                             <td
                               rowSpan={span}
-                              className={`border-r border-b border-slate-300 p-0 align-middle ${cellOutline(
+                              className={`border-r ${weekendRowBorder} p-0 align-middle ${cellOutline(
                                 row.id,
                                 'workIntensity'
                               )}`}
@@ -873,7 +918,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
 
                         {/* Activity Name + inline (+) button on first activity line */}
                         <td
-                          className={`border-r border-b ${borderBottomClass} p-0 ${
+                          className={`border-r ${borderTopClass} ${borderBottomClass} p-0 ${
                             act ? '' : 'bg-slate-100'
                           } ${isFirstAct ? cellOutline(row.id, 'activityName') : ''}`}
                         >
@@ -951,7 +996,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
 
                         {/* Activity Length */}
                         <td
-                          className={`border-r border-b ${borderBottomClass} p-0 ${
+                          className={`border-r ${borderTopClass} ${borderBottomClass} p-0 ${
                             act ? '' : 'bg-slate-100'
                           } ${isFirstAct ? cellOutline(row.id, 'activityLength') : ''}`}
                         >
@@ -978,15 +1023,18 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
                               className="cell-input w-full h-9.5 px-2 bg-transparent text-right text-[14px] tabular-nums font-bold text-slate-950 focus:outline-none"
                             />
                           ) : (
-                            <div className="h-9.5 px-2 flex items-center justify-end text-[12.5px] font-medium text-slate-600 select-none">
-                              auto
+                            <div
+                              className="h-9.5 px-2 flex items-center justify-end text-[12.5px] font-medium italic text-slate-600 select-none tabular-nums"
+                              title="Default Walking duration (above 30 min)"
+                            >
+                              {Math.max(35, Math.min(60, Math.round(row.steps / 450)))}
                             </div>
                           )}
                         </td>
 
                         {/* Activity Time */}
                         <td
-                          className={`border-r border-b ${borderBottomClass} p-0 ${
+                          className={`border-r ${borderTopClass} ${borderBottomClass} p-0 ${
                             act ? '' : 'bg-slate-100'
                           } ${isFirstAct ? cellOutline(row.id, 'activityTime') : ''}`}
                         >
@@ -1016,7 +1064,7 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
                         {isFirstAct ? (
                           <td
                             rowSpan={span}
-                            className="border-b border-slate-300 px-1 align-middle"
+                            className={`${weekendRowBorder} px-1 align-middle`}
                           >
                             <div className="flex items-center justify-center gap-0.5">
                               <button

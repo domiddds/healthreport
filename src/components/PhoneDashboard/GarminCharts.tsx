@@ -41,10 +41,10 @@ export const StepsProgressRing: React.FC<{
       </svg>
 
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center select-none">
-        <div className="text-[36px] leading-none font-normal text-white tracking-tight tabular-nums">
+        <div className="text-[36px] leading-none font-normal text-white tracking-tight tabular-nums whitespace-nowrap">
           {steps.toLocaleString()}
         </div>
-        <div className="text-[17px] leading-tight text-[#A1A1A6] mt-1.5 tabular-nums">
+        <div className="text-[17px] leading-tight text-[#A1A1A6] mt-1.5 tabular-nums whitespace-nowrap">
           {goal.toLocaleString()}
         </div>
         {reached && (
@@ -115,10 +115,10 @@ export const CaloriesDonutRing: React.FC<{
       </svg>
 
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center select-none">
-        <div className="text-[36px] leading-none font-normal text-white tracking-tight tabular-nums">
+        <div className="text-[36px] leading-none font-normal text-white tracking-tight tabular-nums whitespace-nowrap">
           {total.toLocaleString()}
         </div>
-        <div className="text-[14px] text-[#A1A1A6] mt-2">Total</div>
+        <div className="text-[14px] text-[#A1A1A6] mt-2 whitespace-nowrap">Total</div>
       </div>
     </div>
   );
@@ -369,9 +369,9 @@ export const StepsDailyTimeline: React.FC<{
         ))}
       </svg>
 
-      <div className="flex items-center justify-center gap-2 text-[11px] text-[#A1A1A6] mt-0.5">
-        <span className="inline-block w-4 border-t-2 border-dashed border-white" />
-        <span>Goal</span>
+      <div className="flex items-center justify-center gap-2 text-[11px] text-[#A1A1A6] mt-0.5 whitespace-nowrap">
+        <span className="inline-block w-4 border-t-2 border-dashed border-white shrink-0" />
+        <span className="whitespace-nowrap">Goal</span>
       </div>
     </div>
   );
@@ -517,9 +517,9 @@ export const IntensityDailyTimeline: React.FC<{
         ))}
       </svg>
 
-      <div className="flex items-center justify-center gap-2 text-[11px] text-[#A1A1A6] mt-0.5">
-        <span className="inline-block w-4 border-t-2 border-dashed border-white" />
-        <span>Weekly Goal</span>
+      <div className="flex items-center justify-center gap-2 text-[11px] text-[#A1A1A6] mt-0.5 whitespace-nowrap">
+        <span className="inline-block w-4 border-t-2 border-dashed border-white shrink-0" />
+        <span className="whitespace-nowrap">Weekly Goal</span>
       </div>
     </div>
   );
