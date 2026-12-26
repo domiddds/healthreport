@@ -998,7 +998,7 @@ function parseLocalDateParts(dateStr: string): {
   year: number;
   monthIndex: number;
   day: number;
-  monthLong: string;
+  monthShort: string;
 } | null {
   const match = dateStr.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
   if (!match) return null;
@@ -1011,7 +1011,7 @@ function parseLocalDateParts(dateStr: string): {
     year,
     monthIndex,
     day,
-    monthLong: date.toLocaleString('en-US', { month: 'long' }),
+    monthShort: date.toLocaleString('en-US', { month: 'short' }),
   };
 }
 
@@ -1027,9 +1027,11 @@ export function formatDailyReportBaseName(name: string | undefined, dateStr: str
   const safeName = sanitizeReportName(name);
   const parts = parseLocalDateParts(dateStr);
   if (!parts) {
-    return `Fitness Report of ${safeName}, ${dateStr}`;
+    return `${dateStr} - Fitness Report of ${safeName}`;
   }
-  return `Fitness Report of ${safeName}, ${parts.day} ${parts.monthLong} ${parts.year}`;
+  const dayPadded = String(parts.day).padStart(2, '0');
+  // Use hyphens instead of slashes so filenames stay valid across OSes and don't create ZIP subfolders
+  return `${parts.year}-${parts.monthShort}-${dayPadded} - Fitness Report of ${safeName}`;
 }
 
 export function formatZipReportFilename(
@@ -1044,10 +1046,10 @@ export function formatZipReportFilename(
     const year = Number(yStr);
     const monthIndex = Number(mStr) - 1;
     if (monthIndex >= 0 && monthIndex <= 11) {
-      const monthLong = new Date(year, monthIndex, 1).toLocaleString('en-US', {
-        month: 'long',
+      const monthShort = new Date(year, monthIndex, 1).toLocaleString('en-US', {
+        month: 'short',
       });
-      return `Fitness Report of ${safeName}, ${monthLong} ${year}.zip`;
+      return `${year} ${monthShort} - Fitness Report of ${safeName}.zip`;
     }
   }
 
@@ -1065,18 +1067,18 @@ export function formatZipReportFilename(
   const startParts = parseLocalDateParts(first);
   const endParts = parseLocalDateParts(last);
   if (!startParts || !endParts) {
-    return `Fitness Report of ${safeName}, ${first}-${last}.zip`;
+    return `${first}-${last} - Fitness Report of ${safeName}.zip`;
   }
 
   if (startParts.year === endParts.year && startParts.monthIndex === endParts.monthIndex) {
-    return `Fitness Report of ${safeName}, ${startParts.monthLong} ${startParts.year}.zip`;
+    return `${startParts.year} ${startParts.monthShort} - Fitness Report of ${safeName}.zip`;
   }
 
   if (startParts.year === endParts.year) {
-    return `Fitness Report of ${safeName}, ${startParts.monthLong}-${endParts.monthLong} ${startParts.year}.zip`;
+    return `${startParts.year} ${startParts.monthShort}-${endParts.monthShort} - Fitness Report of ${safeName}.zip`;
   }
 
-  return `Fitness Report of ${safeName}, ${startParts.monthLong} ${startParts.year}-${endParts.monthLong} ${endParts.year}.zip`;
+  return `${startParts.year} ${startParts.monthShort}-${endParts.year} ${endParts.monthShort} - Fitness Report of ${safeName}.zip`;
 }
 
 export const INITIAL_ROWS: DailyEntry[] = [
