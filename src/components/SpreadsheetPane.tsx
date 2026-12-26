@@ -49,6 +49,9 @@ interface SpreadsheetPaneProps {
   onResetSample: () => void;
   onCloseMobile?: () => void;
   onDownloadReport?: () => void;
+  availableMonths?: { key: string; label: string; shortLabel: string; count: number }[];
+  selectedZipMonth?: string;
+  onSelectZipMonth?: (key: string) => void;
 }
 
 const COLUMN_LETTERS = [
@@ -103,6 +106,9 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
   onResetSample,
   onCloseMobile,
   onDownloadReport,
+  availableMonths = [],
+  selectedZipMonth = 'all',
+  onSelectZipMonth,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const footerScrollRef = useRef<HTMLDivElement>(null);
@@ -254,6 +260,23 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
             Input Spreadsheet
           </div>
           <div className="flex items-center gap-2">
+            {onDownloadReport && availableMonths.length > 0 && onSelectZipMonth && (
+              <select
+                aria-label="Select month to export"
+                value={selectedZipMonth}
+                onChange={(e) => onSelectZipMonth(e.target.value)}
+                className="h-8 px-2 rounded-md text-[12.5px] font-semibold bg-white/10 border border-white/20 text-white focus:outline-none cursor-pointer"
+              >
+                <option value="all" className="text-slate-900">
+                  All ({rows.length})
+                </option>
+                {availableMonths.map((m) => (
+                  <option key={m.key} value={m.key} className="text-slate-900">
+                    {m.shortLabel} ({m.count})
+                  </option>
+                ))}
+              </select>
+            )}
             {onDownloadReport && (
               <button
                 type="button"

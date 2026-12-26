@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FolderArchive, Loader2 } from 'lucide-react';
+import { Calendar, Check, ChevronDown, FolderArchive, Loader2 } from 'lucide-react';
 import { PhonePreviewPane } from './components/PhoneDashboard/PhonePreviewPane';
 import { SpreadsheetPane } from './components/SpreadsheetPane';
 import { ActivityEntry, DashboardTab, DailyEntry, UserProfile } from './types/fitness';
@@ -73,8 +73,29 @@ export default function App() {
     progress: { current: number; total: number } | null;
     isBusy: boolean;
   }>({ isZipping: false, progress: null, isBusy: false });
+  const [selectedZipMonth, setSelectedZipMonth] = useState<string>('all');
+  const [monthMenuOpen, setMonthMenuOpen] = useState(false);
 
-  const exportTriggerRef = useRef<(() => void) | null>(null);
+  const exportTriggerRef = useRef<((monthKey?: string) => void) | null>(null);
+  const monthMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!monthMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (monthMenuRef.current && !monthMenuRef.current.contains(e.target as Node)) {
+        setMonthMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMonthMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [monthMenuOpen]);
 
   const handleExportStatusChange = useCallback(
     (status: {
@@ -119,6 +140,33 @@ export default function App() {
     () => [...rows].sort((a, b) => a.date.localeCompare(b.date)),
     [rows]
   );
+
+  const availableMonths = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of sortedRows) {
+      if (/^\d{4}-\d{2}/.test(r.date)) {
+        const key = r.date.slice(0, 7);
+        map.set(key, (map.get(key) ?? 0) + 1);
+      }
+    }
+    return Array.from(map.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, count]) => {
+        const [y, m] = key.split('-').map(Number);
+        const dt = new Date(y, m - 1, 1);
+        return {
+          key,
+          label: dt.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+          shortLabel: dt.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
+          count,
+        };
+      });
+  }, [sortedRows]);
+
+  const effectiveZipMonth = availableMonths.some((m) => m.key === selectedZipMonth)
+    ? selectedZipMonth
+    : 'all';
+  const activeMonthInfo = availableMonths.find((m) => m.key === effectiveZipMonth);
 
   const goalsMap = useMemo(
     () => computeDailyGoals(sortedRows, profile.initialStepGoal),
@@ -347,27 +395,112 @@ export default function App() {
 
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-black xl:bg-[#F3F5F8] text-slate-900">
-      {/* Desktop-only Top Bar (title and Download All ZIP button only) */}
+      {/* Desktop-only Top Bar (title and Download All ZIP controls only) */}
       <header className="hidden xl:flex h-14 shrink-0 bg-white border-b border-slate-200 px-6 items-center justify-between gap-8">
         <div className="font-display text-[17px] font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
           Dominic&apos;s Health Report
         </div>
 
-        <button
-          type="button"
-          onClick={() => exportTriggerRef.current?.()}
-          disabled={exportStatus.isBusy}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
-        >
-          {exportStatus.isZipping ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <FolderArchive className="w-3.5 h-3.5" />
-          )}
-          {exportStatus.isZipping && exportStatus.progress
-            ? `Zipping ${exportStatus.progress.current}/${exportStatus.progress.total}`
-            : 'Download All (ZIP)'}
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <div ref={monthMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setMonthMenuOpen((o) => !o)}
+              disabled={exportStatus.isBusy}
+              aria-haspopup="listbox"
+              aria-expanded={monthMenuOpen}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-white border border-slate-300 text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              <Calendar className="w-3.5 h-3.5 text-slate-500" />
+              <span>{activeMonthInfo ? activeMonthInfo.shortLabel : 'All Months'}</span>
+              <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
+            </button>
+
+            {monthMenuOpen && (
+              <div
+                role="listbox"
+                aria-label="Choose months for ZIP export"
+                className="absolute right-0 mt-1.5 w-56 rounded-xl bg-white border border-slate-200 shadow-xl py-1.5 z-50"
+              >
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={effectiveZipMonth === 'all'}
+                  onClick={() => {
+                    setSelectedZipMonth('all');
+                    setMonthMenuOpen(false);
+                  }}
+                  className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                    effectiveZipMonth === 'all'
+                      ? 'bg-slate-100 text-slate-950 font-semibold'
+                      : 'text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="truncate">
+                    All Months{' '}
+                    <span className="text-slate-400 font-normal tabular-nums">
+                      ({sortedRows.length})
+                    </span>
+                  </span>
+                  {effectiveZipMonth === 'all' && <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
+                </button>
+
+                {availableMonths.length > 0 && (
+                  <div className="my-1 border-t border-slate-100" />
+                )}
+
+                <div className="max-h-60 overflow-y-auto">
+                  {availableMonths.map((month) => {
+                    const selected = effectiveZipMonth === month.key;
+                    return (
+                      <button
+                        key={month.key}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        onClick={() => {
+                          setSelectedZipMonth(month.key);
+                          setMonthMenuOpen(false);
+                        }}
+                        className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                          selected
+                            ? 'bg-slate-100 text-slate-950 font-semibold'
+                            : 'text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span className="truncate">
+                          {month.label}{' '}
+                          <span className="text-slate-400 font-normal tabular-nums">
+                            ({month.count})
+                          </span>
+                        </span>
+                        {selected && <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => exportTriggerRef.current?.(effectiveZipMonth)}
+            disabled={exportStatus.isBusy}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+          >
+            {exportStatus.isZipping ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <FolderArchive className="w-3.5 h-3.5" />
+            )}
+            {exportStatus.isZipping && exportStatus.progress
+              ? `Zipping ${exportStatus.progress.current}/${exportStatus.progress.total}`
+              : activeMonthInfo
+                ? `Download ${activeMonthInfo.shortLabel} (ZIP)`
+                : 'Download All (ZIP)'}
+          </button>
+        </div>
       </header>
 
       {/* Main Layout: Full phone view on phones & tablets (< xl); Split Excel + Phone studio on PC (>= xl) */}
@@ -433,7 +566,10 @@ export default function App() {
             onImportCsv={handleImportCsv}
             onResetSample={handleResetSample}
             onCloseMobile={() => setMobileSheetOpen(false)}
-            onDownloadReport={() => exportTriggerRef.current?.()}
+            onDownloadReport={() => exportTriggerRef.current?.(effectiveZipMonth)}
+            availableMonths={availableMonths}
+            selectedZipMonth={effectiveZipMonth}
+            onSelectZipMonth={setSelectedZipMonth}
           />
         </div>
       )}

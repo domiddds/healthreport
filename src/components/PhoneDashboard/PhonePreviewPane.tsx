@@ -40,7 +40,7 @@ interface PhonePreviewPaneProps {
   canPrev: boolean;
   canNext: boolean;
   onOpenMobileSpreadsheet: () => void;
-  exportTriggerRef?: React.MutableRefObject<(() => void) | null>;
+  exportTriggerRef?: React.MutableRefObject<((monthKey?: string) => void) | null>;
   onExportStatusChange?: (status: {
     isZipping: boolean;
     progress: { current: number; total: number } | null;
@@ -252,20 +252,29 @@ export const PhonePreviewPane: React.FC<PhonePreviewPaneProps> = ({
     showSavedFeedback(`Saved ${selectedRow.date} report`);
   };
 
-  const downloadAllDatesZip = async () => {
+  const downloadAllDatesZip = async (monthKey?: string) => {
     if (!bundleRef.current || exporting || rows.length === 0) return;
+    const sorted = [...rows].sort((a, b) => a.date.localeCompare(b.date));
+    const activeMonth = monthKey && monthKey !== 'all' ? monthKey : null;
+    const targetRows = activeMonth
+      ? sorted.filter((r) => r.date.startsWith(activeMonth))
+      : sorted;
+    if (targetRows.length === 0) {
+      showSavedFeedback('No dates in selected month');
+      return;
+    }
+
     setExporting('zip');
-    setZipProgress({ current: 0, total: rows.length });
+    setZipProgress({ current: 0, total: targetRows.length });
 
     try {
       const zip = new JSZip();
-      const sorted = [...rows].sort((a, b) => a.date.localeCompare(b.date));
       const seenDates = new Map<string, number>();
 
-      for (let i = 0; i < sorted.length; i++) {
-        const row = sorted[i];
+      for (let i = 0; i < targetRows.length; i++) {
+        const row = targetRows[i];
         setZipTargetRow(row);
-        setZipProgress({ current: i + 1, total: sorted.length });
+        setZipProgress({ current: i + 1, total: targetRows.length });
         await waitFrames(110);
 
         const blob = await toBlob(bundleRef.current, {
@@ -285,19 +294,22 @@ export const PhonePreviewPane: React.FC<PhonePreviewPaneProps> = ({
         zip.file(filename, blob);
       }
 
-      const firstDate = sorted[0]?.date ?? 'start';
-      const lastDate = sorted[sorted.length - 1]?.date ?? 'end';
+      const firstDate = targetRows[0]?.date ?? 'start';
+      const lastDate = targetRows[targetRows.length - 1]?.date ?? 'end';
       const zipBlob = await zip.generateAsync({ type: 'blob' });
       const url = URL.createObjectURL(zipBlob);
       const link = document.createElement('a');
       link.href = url;
-      link.download =
-        firstDate === lastDate
+      link.download = activeMonth
+        ? `fitness-reports-${activeMonth}.zip`
+        : firstDate === lastDate
           ? `fitness-reports-${firstDate}.zip`
           : `fitness-reports-${firstDate}_to_${lastDate}.zip`;
       link.click();
       URL.revokeObjectURL(url);
-      showSavedFeedback(`Downloaded ${sorted.length} reports (ZIP)`);
+      showSavedFeedback(
+        `Downloaded ${targetRows.length} report${targetRows.length === 1 ? '' : 's'} (ZIP)`
+      );
     } catch (err) {
       console.error('Failed to export ZIP archive:', err);
       showSavedFeedback('ZIP export failed — retry');
