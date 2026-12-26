@@ -1,0 +1,1102 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  Copy,
+  Download,
+  Eye,
+  Plus,
+  RotateCcw,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import {
+  ActiveCell,
+  ActivityEntry,
+  DailyEntry,
+  DailyGoalInfo,
+  UserProfile,
+} from '../types/fitness';
+import {
+  calculateCaloriesBreakdown,
+  calculateIntensityMinutes,
+  calculateRestingCalories,
+  clampNumber,
+} from '../utils/calculations';
+
+interface SpreadsheetPaneProps {
+  profile: UserProfile;
+  onProfileChange: (next: UserProfile) => void;
+  rows: DailyEntry[];
+  goalsMap: Map<string, DailyGoalInfo>;
+  selectedRowId: string;
+  onSelectRow: (id: string) => void;
+  onUpdateCell: (rowId: string, field: keyof DailyEntry, rawValue: string | number) => void;
+  onAddActivity: (rowId: string) => void;
+  onUpdateActivity: (
+    rowId: string,
+    activityId: string,
+    field: keyof ActivityEntry,
+    rawValue: string | number
+  ) => void;
+  onDeleteActivity: (rowId: string, activityId: string) => void;
+  onAddRow: () => void;
+  onDuplicateRow: (id: string) => void;
+  onDeleteRow: (id: string) => void;
+  onExportCsv: () => void;
+  onImportCsv: (file: File) => void;
+  onResetSample: () => void;
+  onCloseMobile?: () => void;
+  onDownloadReport?: () => void;
+}
+
+const COLUMN_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M'];
+const NAV_COLUMNS = [
+  'date',
+  'goal',
+  'steps',
+  'km',
+  'caloriesBurned',
+  'intensityFormula',
+  'workStart',
+  'workPeak',
+  'workEnd',
+  'workIntensity',
+  'activityName',
+  'activityLength',
+  'activityTime',
+] as const;
+
+export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
+  profile,
+  onProfileChange,
+  rows,
+  goalsMap,
+  selectedRowId,
+  onSelectRow,
+  onUpdateCell,
+  onAddActivity,
+  onUpdateActivity,
+  onDeleteActivity,
+  onAddRow,
+  onDuplicateRow,
+  onDeleteRow,
+  onExportCsv,
+  onImportCsv,
+  onResetSample,
+  onCloseMobile,
+  onDownloadReport,
+}) => {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [activeCell, setActiveCell] = useState<ActiveCell>({
+    rowId: selectedRowId,
+    colKey: 'steps',
+  });
+
+  const restingCalories = useMemo(() => calculateRestingCalories(profile), [profile]);
+
+  const selectedRowIndex = Math.max(
+    0,
+    rows.findIndex((r) => r.id === activeCell.rowId)
+  );
+  const activeRow = rows[selectedRowIndex] ?? rows[0];
+  const activeColIdx = Math.max(
+    0,
+    NAV_COLUMNS.indexOf(activeCell.colKey as (typeof NAV_COLUMNS)[number])
+  );
+  const cellCoord = `${COLUMN_LETTERS[activeColIdx] ?? 'A'}${selectedRowIndex + 1}`;
+
+  const formulaBarContent = useMemo(() => {
+    if (!activeRow) return '';
+    const inten = calculateIntensityMinutes(activeRow);
+    const cal = calculateCaloriesBreakdown(activeRow, profile);
+    const goalInfo = goalsMap.get(activeRow.id);
+    const dayGoal = goalInfo?.goal ?? profile.initialStepGoal;
+
+    switch (activeCell.colKey) {
+      case 'goal':
+        return goalInfo ? `${goalInfo.formulaText}   (${goalInfo.reasonText})` : String(dayGoal);
+      case 'intensityFormula':
+        return `${inten.formulaText}   →  ${inten.moderate} Mod + ${inten.vigorous} Vig (×2) = ${inten.total} min`;
+      case 'km':
+        return activeRow.kmManual
+          ? `${activeRow.km} km (manual override — clear to auto-calc from Height & Steps)`
+          : `=ROUND(Steps * (${profile.heightCm} * 0.455 / 100000), 1)   →  ${activeRow.km} km`;
+      case 'caloriesBurned':
+        return `${cal.total.toLocaleString()} kcal   (Resting ${cal.resting.toLocaleString()} + Active ${cal.active.toLocaleString()})`;
+      case 'workIntensity':
+        return `${activeRow.workIntensity}% approx. moving intensity (Work span: ${Math.round((inten.workDurationMin / 60) * 10) / 10} hrs)`;
+      case 'steps':
+        return `${activeRow.steps.toLocaleString()} steps   (${Math.round((activeRow.steps / Math.max(1, dayGoal)) * 100)}% of ${dayGoal.toLocaleString()} daily goal)`;
+      case 'activityName':
+      case 'activityLength':
+      case 'activityTime':
+        return activeRow.activities.length === 0
+          ? 'No activity entered — defaults to ordinary Walking activity on phone report.'
+          : `${activeRow.activities.length} logged ${activeRow.activities.length === 1 ? 'activity' : 'activities'} for ${activeRow.date}`;
+      default: {
+        const key = activeCell.colKey as keyof DailyEntry;
+        const val = activeRow[key];
+        return typeof val === 'string' || typeof val === 'number' ? String(val) : '';
+      }
+    }
+  }, [activeRow, activeCell.colKey, profile, goalsMap]);
+
+  const totals = useMemo(() => {
+    if (rows.length === 0) {
+      return { avgGoal: 0, avgSteps: 0, totalKm: 0, avgCal: 0, totalIntensity: 0 };
+    }
+    const sumGoal = rows.reduce(
+      (s, r) => s + (goalsMap.get(r.id)?.goal ?? profile.initialStepGoal),
+      0
+    );
+    const sumSteps = rows.reduce((s, r) => s + r.steps, 0);
+    const sumKm = rows.reduce((s, r) => s + r.km, 0);
+    const sumCal = rows.reduce((s, r) => s + r.caloriesBurned, 0);
+    const sumInt = rows.reduce((s, r) => s + calculateIntensityMinutes(r).total, 0);
+    return {
+      avgGoal: Math.round(sumGoal / rows.length),
+      avgSteps: Math.round(sumSteps / rows.length),
+      totalKm: Number(sumKm.toFixed(1)),
+      avgCal: Math.round(sumCal / rows.length),
+      totalIntensity: sumInt,
+    };
+  }, [rows, goalsMap, profile.initialStepGoal]);
+
+  const focusCell = (rowIndex: number, colIndex: number) => {
+    const clampedRow = Math.max(0, Math.min(rows.length - 1, rowIndex));
+    const clampedCol = Math.max(0, Math.min(NAV_COLUMNS.length - 1, colIndex));
+    const targetRow = rows[clampedRow];
+    const targetCol = NAV_COLUMNS[clampedCol];
+    if (!targetRow) return;
+    setActiveCell({ rowId: targetRow.id, colKey: targetCol });
+    onSelectRow(targetRow.id);
+    requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLElement>(
+        `[data-cell="${targetRow.id}:${targetCol}"]`
+      );
+      if (el) el.focus();
+    });
+  };
+
+  const handleCellKeyDown = (
+    e: React.KeyboardEvent<HTMLInputElement | HTMLDivElement>,
+    rowIndex: number,
+    colIndex: number
+  ) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      focusCell(rowIndex + (e.shiftKey ? -1 : 1), colIndex);
+    }
+  };
+
+  const isCellFocused = (rowId: string, colKey: string) =>
+    activeCell.rowId === rowId && activeCell.colKey === colKey;
+
+  const cellOutline = (rowId: string, colKey: string) =>
+    isCellFocused(rowId, colKey)
+      ? 'ring-2 ring-inset ring-emerald-700 bg-white z-10 relative'
+      : '';
+
+  return (
+    <section className="spreadsheet-calibri flex flex-col h-full min-h-0 bg-white border-r border-slate-300 text-slate-950">
+      {/* Mobile/Tablet Drawer Header (only shown when opened via HELP / 3-dots) */}
+      {onCloseMobile && (
+        <div className="flex items-center justify-between px-4 py-3 bg-slate-900 text-white shrink-0">
+          <div className="text-[16px] font-bold tracking-tight">
+            Input Spreadsheet
+          </div>
+          <div className="flex items-center gap-2">
+            {onDownloadReport && (
+              <button
+                type="button"
+                onClick={onDownloadReport}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[13px] font-bold bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                ZIP
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Top Profile Inputs: Age, Weight, Height + Daily Steps Goal & Weekly Intensity Goal */}
+      <div className="px-4 sm:px-5 pt-3.5 pb-3 border-b border-slate-300 bg-slate-50">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="flex flex-col gap-1">
+              <span className="text-[13px] font-bold text-slate-800">
+                Age (yrs)
+              </span>
+              <input
+                type="number"
+                min={10}
+                max={120}
+                value={profile.age}
+                onChange={(e) =>
+                  onProfileChange({
+                    ...profile,
+                    age: clampNumber(Number(e.target.value) || 0, 10, 120),
+                  })
+                }
+                className="w-[82px] h-9 px-2.5 bg-white border border-slate-400 rounded-md text-[15px] tabular-nums font-bold text-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600/35 focus:border-emerald-700"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-[13px] font-bold text-slate-800">
+                Weight (kg)
+              </span>
+              <input
+                type="number"
+                min={25}
+                max={300}
+                step={0.5}
+                value={profile.weightKg}
+                onChange={(e) =>
+                  onProfileChange({
+                    ...profile,
+                    weightKg: clampNumber(Number(e.target.value) || 0, 25, 300),
+                  })
+                }
+                className="w-[90px] h-9 px-2.5 bg-white border border-slate-400 rounded-md text-[15px] tabular-nums font-bold text-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600/35 focus:border-emerald-700"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-[13px] font-bold text-slate-800">
+                Height (cm)
+              </span>
+              <input
+                type="number"
+                min={100}
+                max={250}
+                value={profile.heightCm}
+                onChange={(e) =>
+                  onProfileChange({
+                    ...profile,
+                    heightCm: clampNumber(Number(e.target.value) || 0, 100, 250),
+                  })
+                }
+                className="w-[90px] h-9 px-2.5 bg-white border border-slate-400 rounded-md text-[15px] tabular-nums font-bold text-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600/35 focus:border-emerald-700"
+              />
+            </label>
+
+            <div className="h-9 px-3 flex items-center gap-1.5 border-l border-slate-300">
+              <span className="text-[13px] font-semibold text-slate-700 whitespace-nowrap">
+                Resting BMR:
+              </span>
+              <span className="text-[15px] tabular-nums font-bold text-blue-800 whitespace-nowrap">
+                {restingCalories.toLocaleString()} kcal
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-end gap-3">
+            <label className="flex flex-col gap-1">
+              <span className="text-[13px] font-bold text-emerald-900 whitespace-nowrap">
+                Daily Steps Goal
+              </span>
+              <input
+                type="number"
+                min={500}
+                max={100000}
+                step={50}
+                value={profile.initialStepGoal}
+                onChange={(e) =>
+                  onProfileChange({
+                    ...profile,
+                    initialStepGoal: Math.max(500, Number(e.target.value) || 500),
+                  })
+                }
+                className="w-[104px] h-9 px-2.5 bg-white border-2 border-emerald-600/70 rounded-md text-[15px] tabular-nums font-bold text-emerald-950 focus:outline-none focus:ring-2 focus:ring-emerald-600/35 focus:border-emerald-700"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-[13px] font-bold text-slate-800 whitespace-nowrap">
+                Weekly Min Goal
+              </span>
+              <input
+                type="number"
+                min={30}
+                max={1000}
+                step={10}
+                value={profile.weeklyIntensityGoal}
+                onChange={(e) =>
+                  onProfileChange({
+                    ...profile,
+                    weeklyIntensityGoal: Math.max(30, Number(e.target.value) || 150),
+                  })
+                }
+                className="w-[96px] h-9 px-2.5 bg-white border border-slate-400 rounded-md text-[15px] tabular-nums font-bold text-slate-950 focus:outline-none focus:ring-2 focus:ring-emerald-600/35 focus:border-emerald-700"
+              />
+            </label>
+          </div>
+        </div>
+      </div>
+
+      {/* Spreadsheet Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-2.5 border-b border-slate-300 bg-white">
+        <div className="flex items-center gap-2 text-[13.5px] text-slate-700">
+          <span className="font-bold text-slate-950 text-[15px]">
+            Daily Log Sheet
+          </span>
+          <span aria-hidden="true">·</span>
+          <span className="tabular-nums font-medium">{rows.length} dates</span>
+          <span aria-hidden="true" className="hidden sm:inline">
+            ·
+          </span>
+          <span className="hidden sm:inline text-slate-700">
+            Shaded cells are auto-calculated (read-only)
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onAddRow}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[13px] font-bold bg-emerald-700 text-white hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Add Date
+          </button>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".csv,text/csv"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) onImportCsv(file);
+              e.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[13px] font-semibold text-slate-900 bg-slate-100 border border-slate-300 hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            Import
+          </button>
+          <button
+            type="button"
+            onClick={onExportCsv}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[13px] font-semibold text-slate-900 bg-slate-100 border border-slate-300 hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            CSV
+          </button>
+          <button
+            type="button"
+            onClick={onResetSample}
+            title="Restore sample dataset"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[13px] font-semibold text-slate-700 hover:text-slate-950 hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Reset
+          </button>
+        </div>
+      </div>
+
+      {/* Excel Formula Bar */}
+      <div className="flex items-center border-b border-slate-300 bg-slate-50 h-9 text-[13.5px]">
+        <div className="w-12 h-full flex items-center justify-center border-r border-slate-300 bg-slate-200/80 text-slate-950 font-bold tabular-nums shrink-0">
+          {cellCoord}
+        </div>
+        <div className="w-9 h-full flex items-center justify-center border-r border-slate-300 text-emerald-800 font-bold italic shrink-0 text-[15px]">
+          fx
+        </div>
+        <div
+          className="flex-1 px-3 text-slate-900 font-medium truncate tabular-nums"
+          title={formulaBarContent}
+        >
+          {formulaBarContent}
+        </div>
+      </div>
+
+      {/* Scrollable Excel Grid */}
+      <div className="flex-1 min-h-0 overflow-auto sheet-scroll bg-white">
+        <table className="w-full border-collapse table-fixed min-w-[1160px] text-[13.5px]">
+          <thead className="sticky top-0 z-20 select-none">
+            {/* Row 0: Excel Column Letters */}
+            <tr className="bg-slate-200/75 text-[12px] font-bold text-slate-700">
+              <th className="w-[38px] h-6 border-r border-b border-slate-400/70 bg-slate-200" />
+              <th className="w-[126px] h-6 border-r border-b border-slate-400/70">A</th>
+              <th className="w-[82px] h-6 border-r border-b border-slate-400/70">B</th>
+              <th className="w-[78px] h-6 border-r border-b border-slate-400/70">C</th>
+              <th className="w-[62px] h-6 border-r border-b border-slate-400/70">D</th>
+              <th className="w-[84px] h-6 border-r border-b border-slate-400/70">E</th>
+              <th className="w-[86px] h-6 border-r border-b border-slate-400/70">F</th>
+              <th className="w-[80px] h-6 border-r border-b border-slate-400/70">G</th>
+              <th className="w-[80px] h-6 border-r border-b border-slate-400/70">H</th>
+              <th className="w-[80px] h-6 border-r border-b border-slate-400/70">I</th>
+              <th className="w-[72px] h-6 border-r border-b border-slate-400/70">J</th>
+              <th className="w-[144px] h-6 border-r border-b border-slate-400/70">K</th>
+              <th className="w-[66px] h-6 border-r border-b border-slate-400/70">L</th>
+              <th className="w-[82px] h-6 border-r border-b border-slate-400/70">M</th>
+              <th className="w-[62px] h-6 border-b border-slate-400/70" />
+            </tr>
+
+            {/* Row 1: Primary Grouped Headers */}
+            <tr className="bg-slate-100 text-slate-950 text-[13px] font-bold">
+              <th
+                rowSpan={2}
+                className="border-r border-b border-slate-400/80 bg-slate-200 text-slate-700"
+              >
+                #
+              </th>
+              <th
+                rowSpan={2}
+                className="border-r border-b border-slate-400/80 px-2 py-1.5 text-left"
+              >
+                Date
+              </th>
+              <th
+                colSpan={3}
+                className="border-r border-b border-slate-400/80 px-2 py-1.5 text-center bg-emerald-100 text-emerald-950"
+              >
+                Steps
+              </th>
+              <th
+                rowSpan={2}
+                className="border-r border-b border-slate-400/80 px-1.5 py-1.5 text-center leading-tight bg-rose-100 text-rose-950"
+              >
+                Calories
+                <br />
+                Burned
+              </th>
+              <th
+                rowSpan={2}
+                className="border-r border-b border-slate-400/80 px-1.5 py-1.5 text-center leading-tight bg-sky-100 text-sky-950"
+                title="Auto-formulated from Steps and Work (Moderate + Vigorous × 2)"
+              >
+                Intensity
+                <br />
+                Minutes
+              </th>
+              <th
+                colSpan={4}
+                className="border-r border-b border-slate-400/80 px-2 py-1.5 text-center bg-amber-100 text-amber-950"
+              >
+                Work
+              </th>
+              <th
+                colSpan={3}
+                className="border-r border-b border-slate-400/80 px-2 py-1.5 text-center bg-indigo-100 text-indigo-950"
+              >
+                Activity
+              </th>
+              <th
+                rowSpan={2}
+                className="border-b border-slate-400/80 px-1 py-1.5 text-center text-[12px] text-slate-800"
+              >
+                Row
+              </th>
+            </tr>
+
+            {/* Row 2: Sub-headers underneath Steps, Work, and Activity */}
+            <tr className="bg-slate-100 text-[12.5px] font-bold text-slate-900">
+              <th
+                className="border-r border-b border-slate-400/80 px-1.5 py-1.5 text-right bg-emerald-100/70"
+                title="Referenced from Daily Steps Goal input above; adapts automatically"
+              >
+                Goal
+              </th>
+              <th className="border-r border-b border-slate-400/80 px-1.5 py-1.5 text-right bg-emerald-50">
+                Steps
+              </th>
+              <th className="border-r border-b border-slate-400/80 px-1.5 py-1.5 text-right bg-emerald-50">
+                KM
+              </th>
+              <th className="border-r border-b border-slate-400/80 px-1 py-1.5 text-center bg-amber-50">
+                Start
+              </th>
+              <th className="border-r border-b border-slate-400/80 px-1 py-1.5 text-center bg-amber-50">
+                Peak Time
+              </th>
+              <th className="border-r border-b border-slate-400/80 px-1 py-1.5 text-center bg-amber-50">
+                Ends
+              </th>
+              <th
+                className="border-r border-b border-slate-400/80 px-1 py-1.5 text-right bg-amber-50"
+                title="Approximate total moving intensity (%)"
+              >
+                Intensity %
+              </th>
+              <th className="border-r border-b border-slate-400/80 px-2 py-1.5 text-left bg-indigo-50">
+                Name
+              </th>
+              <th className="border-r border-b border-slate-400/80 px-1 py-1.5 text-right bg-indigo-50">
+                Len (m)
+              </th>
+              <th className="border-r border-b border-slate-400/80 px-1 py-1.5 text-center bg-indigo-50">
+                Time
+              </th>
+            </tr>
+          </thead>
+
+          <tbody>
+            {rows.map((row, rowIdx) => {
+              const isSelected = row.id === selectedRowId;
+              const isOldest = rowIdx === 0;
+              const goalInfo = goalsMap.get(row.id);
+              const dayGoal = goalInfo?.goal ?? profile.initialStepGoal;
+              const inten = calculateIntensityMinutes(row);
+              const actRows: (ActivityEntry | null)[] =
+                row.activities.length > 0 ? row.activities : [null];
+              const span = actRows.length;
+
+              const rowBg = isSelected
+                ? 'bg-emerald-50/55'
+                : rowIdx % 2 === 1
+                  ? 'bg-slate-50/45 hover:bg-slate-100/70'
+                  : 'bg-white hover:bg-slate-50';
+
+              return (
+                <React.Fragment key={row.id}>
+                  {actRows.map((act, actIdx) => {
+                    const isFirstAct = actIdx === 0;
+                    const borderBottomClass =
+                      actIdx === span - 1 ? 'border-slate-300' : 'border-slate-200';
+
+                    return (
+                      <tr
+                        key={act ? act.id : `${row.id}-empty-act`}
+                        onClick={() => onSelectRow(row.id)}
+                        className={`${rowBg} transition-colors`}
+                      >
+                        {isFirstAct && (
+                          <>
+                            {/* Row Number */}
+                            <td
+                              rowSpan={span}
+                              className={`border-r border-b border-slate-300 text-center text-[13px] font-bold tabular-nums select-none cursor-pointer align-middle ${
+                                isSelected
+                                  ? 'bg-emerald-700 text-white'
+                                  : 'bg-slate-200/70 text-slate-800'
+                              }`}
+                            >
+                              {rowIdx + 1}
+                            </td>
+
+                            {/* Date */}
+                            <td
+                              rowSpan={span}
+                              className={`border-r border-b border-slate-300 p-0 align-middle ${cellOutline(
+                                row.id,
+                                'date'
+                              )}`}
+                            >
+                              <input
+                                data-cell={`${row.id}:date`}
+                                type="date"
+                                value={row.date}
+                                onFocus={() => {
+                                  setActiveCell({ rowId: row.id, colKey: 'date' });
+                                  onSelectRow(row.id);
+                                }}
+                                onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 0)}
+                                onChange={(e) => onUpdateCell(row.id, 'date', e.target.value)}
+                                className="cell-input w-full h-10 px-2 bg-transparent text-[13.5px] tabular-nums font-medium text-slate-950 focus:outline-none"
+                              />
+                            </td>
+
+                            {/* Adaptive Daily Steps Goal (ALL cells read-only; soft emerald background) */}
+                            <td
+                              rowSpan={span}
+                              className={`border-r border-b border-slate-300 p-0 align-middle bg-emerald-50/90 ${cellOutline(
+                                row.id,
+                                'goal'
+                              )}`}
+                            >
+                              <div
+                                role="button"
+                                tabIndex={0}
+                                data-cell={`${row.id}:goal`}
+                                onClick={() => {
+                                  setActiveCell({ rowId: row.id, colKey: 'goal' });
+                                  onSelectRow(row.id);
+                                }}
+                                onFocus={() => {
+                                  setActiveCell({ rowId: row.id, colKey: 'goal' });
+                                  onSelectRow(row.id);
+                                }}
+                                onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 1)}
+                                title={goalInfo?.reasonText}
+                                className="w-full h-10 px-2 flex flex-col justify-center items-end cursor-default select-none focus:outline-none"
+                              >
+                                <span className="tabular-nums text-[14px] font-bold text-emerald-950 leading-tight">
+                                  {dayGoal.toLocaleString()}
+                                </span>
+                                {goalInfo && (
+                                  <span
+                                    className={`tabular-nums text-[11px] font-semibold leading-tight ${
+                                      isOldest
+                                        ? 'text-emerald-900'
+                                        : goalInfo.deltaFromPrev >= 0
+                                          ? 'text-emerald-800'
+                                          : 'text-rose-700'
+                                    }`}
+                                  >
+                                    {isOldest
+                                      ? 'base'
+                                      : `${goalInfo.deltaFromPrev >= 0 ? '+' : ''}${goalInfo.pctChange.toFixed(1)}%`}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+
+                            {/* Steps */}
+                            <td
+                              rowSpan={span}
+                              className={`border-r border-b border-slate-300 p-0 align-middle ${cellOutline(
+                                row.id,
+                                'steps'
+                              )}`}
+                            >
+                              <input
+                                data-cell={`${row.id}:steps`}
+                                type="number"
+                                min={0}
+                                max={200000}
+                                value={row.steps}
+                                onFocus={() => {
+                                  setActiveCell({ rowId: row.id, colKey: 'steps' });
+                                  onSelectRow(row.id);
+                                }}
+                                onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 2)}
+                                onChange={(e) =>
+                                  onUpdateCell(
+                                    row.id,
+                                    'steps',
+                                    Math.max(0, Number(e.target.value) || 0)
+                                  )
+                                }
+                                className="cell-input w-full h-10 px-2 bg-transparent text-right text-[14px] tabular-nums font-bold text-slate-950 focus:outline-none"
+                              />
+                            </td>
+
+                            {/* KM */}
+                            <td
+                              rowSpan={span}
+                              className={`border-r border-b border-slate-300 p-0 align-middle ${
+                                row.kmManual ? '' : 'bg-slate-100'
+                              } ${cellOutline(row.id, 'km')}`}
+                            >
+                              <input
+                                data-cell={`${row.id}:km`}
+                                type="number"
+                                min={0}
+                                step={0.1}
+                                value={row.km}
+                                onFocus={() => {
+                                  setActiveCell({ rowId: row.id, colKey: 'km' });
+                                  onSelectRow(row.id);
+                                }}
+                                onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 3)}
+                                onChange={(e) => onUpdateCell(row.id, 'km', e.target.value)}
+                                className={`cell-input w-full h-10 px-2 bg-transparent text-right text-[14px] tabular-nums focus:outline-none ${
+                                  row.kmManual
+                                    ? 'text-slate-950 font-bold'
+                                    : 'text-slate-700 italic font-medium'
+                                }`}
+                              />
+                            </td>
+
+                            {/* Calories Burned */}
+                            <td
+                              rowSpan={span}
+                              className={`border-r border-b border-slate-300 p-0 align-middle ${cellOutline(
+                                row.id,
+                                'caloriesBurned'
+                              )}`}
+                            >
+                              <input
+                                data-cell={`${row.id}:caloriesBurned`}
+                                type="number"
+                                min={0}
+                                max={20000}
+                                value={row.caloriesBurned}
+                                onFocus={() => {
+                                  setActiveCell({ rowId: row.id, colKey: 'caloriesBurned' });
+                                  onSelectRow(row.id);
+                                }}
+                                onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 4)}
+                                onChange={(e) =>
+                                  onUpdateCell(
+                                    row.id,
+                                    'caloriesBurned',
+                                    Math.max(0, Number(e.target.value) || 0)
+                                  )
+                                }
+                                className="cell-input w-full h-10 px-2 bg-transparent text-right text-[14px] tabular-nums font-bold text-slate-950 focus:outline-none"
+                              />
+                            </td>
+
+                            {/* Intensity Minutes (Formulated Read-Only Cell with soft sky tint) */}
+                            <td
+                              rowSpan={span}
+                              className={`border-r border-b border-slate-300 p-0 bg-sky-50/95 align-middle ${cellOutline(
+                                row.id,
+                                'intensityFormula'
+                              )}`}
+                            >
+                              <div
+                                role="button"
+                                tabIndex={0}
+                                data-cell={`${row.id}:intensityFormula`}
+                                onClick={() => {
+                                  setActiveCell({ rowId: row.id, colKey: 'intensityFormula' });
+                                  onSelectRow(row.id);
+                                }}
+                                onFocus={() => {
+                                  setActiveCell({ rowId: row.id, colKey: 'intensityFormula' });
+                                  onSelectRow(row.id);
+                                }}
+                                onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 5)}
+                                title={`${inten.moderate} Moderate + ${inten.vigorous} Vigorous (×2) = ${inten.total} min`}
+                                className="w-full h-10 px-2 flex flex-col justify-center items-end cursor-default focus:outline-none"
+                              >
+                                <span className="tabular-nums text-[14px] font-bold text-sky-950 leading-tight">
+                                  {inten.total} min
+                                </span>
+                                <span className="tabular-nums text-[11px] font-semibold text-sky-900 leading-tight">
+                                  {inten.moderate}m · {inten.vigorous}v
+                                </span>
+                              </div>
+                            </td>
+
+                            {/* Work Start */}
+                            <td
+                              rowSpan={span}
+                              className={`border-r border-b border-slate-300 p-0 align-middle ${cellOutline(
+                                row.id,
+                                'workStart'
+                              )}`}
+                            >
+                              <input
+                                data-cell={`${row.id}:workStart`}
+                                type="time"
+                                value={row.workStart}
+                                onFocus={() => {
+                                  setActiveCell({ rowId: row.id, colKey: 'workStart' });
+                                  onSelectRow(row.id);
+                                }}
+                                onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 6)}
+                                onChange={(e) => onUpdateCell(row.id, 'workStart', e.target.value)}
+                                className="cell-input w-full h-10 px-1.5 bg-transparent text-center text-[13px] tabular-nums font-medium text-slate-950 focus:outline-none"
+                              />
+                            </td>
+
+                            {/* Work Peak Time */}
+                            <td
+                              rowSpan={span}
+                              className={`border-r border-b border-slate-300 p-0 align-middle ${cellOutline(
+                                row.id,
+                                'workPeak'
+                              )}`}
+                            >
+                              <input
+                                data-cell={`${row.id}:workPeak`}
+                                type="time"
+                                value={row.workPeak}
+                                onFocus={() => {
+                                  setActiveCell({ rowId: row.id, colKey: 'workPeak' });
+                                  onSelectRow(row.id);
+                                }}
+                                onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 7)}
+                                onChange={(e) => onUpdateCell(row.id, 'workPeak', e.target.value)}
+                                className="cell-input w-full h-10 px-1.5 bg-transparent text-center text-[13px] tabular-nums font-medium text-slate-950 focus:outline-none"
+                              />
+                            </td>
+
+                            {/* Work Ends */}
+                            <td
+                              rowSpan={span}
+                              className={`border-r border-b border-slate-300 p-0 align-middle ${cellOutline(
+                                row.id,
+                                'workEnd'
+                              )}`}
+                            >
+                              <input
+                                data-cell={`${row.id}:workEnd`}
+                                type="time"
+                                value={row.workEnd}
+                                onFocus={() => {
+                                  setActiveCell({ rowId: row.id, colKey: 'workEnd' });
+                                  onSelectRow(row.id);
+                                }}
+                                onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 8)}
+                                onChange={(e) => onUpdateCell(row.id, 'workEnd', e.target.value)}
+                                className="cell-input w-full h-10 px-1.5 bg-transparent text-center text-[13px] tabular-nums font-medium text-slate-950 focus:outline-none"
+                              />
+                            </td>
+
+                            {/* Work Approx Moving Intensity (%) */}
+                            <td
+                              rowSpan={span}
+                              className={`border-r border-b border-slate-300 p-0 align-middle ${cellOutline(
+                                row.id,
+                                'workIntensity'
+                              )}`}
+                            >
+                              <div className="relative flex items-center">
+                                <input
+                                  data-cell={`${row.id}:workIntensity`}
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  value={row.workIntensity}
+                                  onFocus={() => {
+                                    setActiveCell({ rowId: row.id, colKey: 'workIntensity' });
+                                    onSelectRow(row.id);
+                                  }}
+                                  onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 9)}
+                                  onChange={(e) =>
+                                    onUpdateCell(
+                                      row.id,
+                                      'workIntensity',
+                                      clampNumber(Number(e.target.value) || 0, 0, 100)
+                                    )
+                                  }
+                                  className="cell-input w-full h-10 pl-2 pr-5 bg-transparent text-right text-[14px] tabular-nums font-bold text-slate-950 focus:outline-none"
+                                />
+                                <span className="absolute right-1.5 text-[12px] font-semibold text-slate-700 pointer-events-none">
+                                  %
+                                </span>
+                              </div>
+                            </td>
+                          </>
+                        )}
+
+                        {/* Activity Name + inline (+) button on first activity line */}
+                        <td
+                          className={`border-r border-b ${borderBottomClass} p-0 ${
+                            act ? '' : 'bg-slate-100'
+                          } ${isFirstAct ? cellOutline(row.id, 'activityName') : ''}`}
+                        >
+                          <div className="flex items-center h-9.5">
+                            {act ? (
+                              <>
+                                <input
+                                  data-cell={isFirstAct ? `${row.id}:activityName` : undefined}
+                                  type="text"
+                                  placeholder="Walking (default)"
+                                  value={act.name}
+                                  onFocus={() => {
+                                    setActiveCell({ rowId: row.id, colKey: 'activityName' });
+                                    onSelectRow(row.id);
+                                  }}
+                                  onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 10)}
+                                  onChange={(e) =>
+                                    onUpdateActivity(row.id, act.id, 'name', e.target.value)
+                                  }
+                                  className="cell-input flex-1 min-w-0 h-full px-2 bg-transparent text-[13.5px] font-medium text-slate-950 placeholder:text-slate-600 placeholder:italic focus:outline-none truncate"
+                                />
+                                {isFirstAct ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onAddActivity(row.id);
+                                    }}
+                                    title="Add another activity for this date"
+                                    className="w-6 h-6 mr-1 rounded flex items-center justify-center text-indigo-700 hover:bg-indigo-100 shrink-0 cursor-pointer"
+                                  >
+                                    <Plus className="w-4 h-4" />
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onDeleteActivity(row.id, act.id);
+                                    }}
+                                    title="Remove this activity"
+                                    className="w-6 h-6 mr-1 rounded flex items-center justify-center text-slate-600 hover:text-rose-700 hover:bg-rose-50 shrink-0 cursor-pointer text-[15px] font-bold leading-none"
+                                  >
+                                    ×
+                                  </button>
+                                )}
+                              </>
+                            ) : (
+                              <>
+                                <div
+                                  onClick={() => {
+                                    setActiveCell({ rowId: row.id, colKey: 'activityName' });
+                                    onSelectRow(row.id);
+                                  }}
+                                  className="flex-1 px-2 text-[13px] italic font-medium text-slate-700 truncate cursor-default"
+                                  title="No activity added — automatically counted as ordinary Walking"
+                                >
+                                  Walking (default)
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onAddActivity(row.id);
+                                  }}
+                                  title="Add activity for this date"
+                                  className="w-6 h-6 mr-1 rounded flex items-center justify-center text-indigo-700 hover:bg-indigo-100 shrink-0 cursor-pointer"
+                                >
+                                  <Plus className="w-4 h-4" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+
+                        {/* Activity Length */}
+                        <td
+                          className={`border-r border-b ${borderBottomClass} p-0 ${
+                            act ? '' : 'bg-slate-100'
+                          } ${isFirstAct ? cellOutline(row.id, 'activityLength') : ''}`}
+                        >
+                          {act ? (
+                            <input
+                              data-cell={isFirstAct ? `${row.id}:activityLength` : undefined}
+                              type="number"
+                              min={0}
+                              max={600}
+                              value={act.length}
+                              onFocus={() => {
+                                setActiveCell({ rowId: row.id, colKey: 'activityLength' });
+                                onSelectRow(row.id);
+                              }}
+                              onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 11)}
+                              onChange={(e) =>
+                                onUpdateActivity(
+                                  row.id,
+                                  act.id,
+                                  'length',
+                                  Math.max(0, Number(e.target.value) || 0)
+                                )
+                              }
+                              className="cell-input w-full h-9.5 px-2 bg-transparent text-right text-[14px] tabular-nums font-bold text-slate-950 focus:outline-none"
+                            />
+                          ) : (
+                            <div className="h-9.5 px-2 flex items-center justify-end text-[12.5px] font-medium text-slate-600 select-none">
+                              auto
+                            </div>
+                          )}
+                        </td>
+
+                        {/* Activity Time */}
+                        <td
+                          className={`border-r border-b ${borderBottomClass} p-0 ${
+                            act ? '' : 'bg-slate-100'
+                          } ${isFirstAct ? cellOutline(row.id, 'activityTime') : ''}`}
+                        >
+                          {act ? (
+                            <input
+                              data-cell={isFirstAct ? `${row.id}:activityTime` : undefined}
+                              type="time"
+                              value={act.time}
+                              onFocus={() => {
+                                setActiveCell({ rowId: row.id, colKey: 'activityTime' });
+                                onSelectRow(row.id);
+                              }}
+                              onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 12)}
+                              onChange={(e) =>
+                                onUpdateActivity(row.id, act.id, 'time', e.target.value)
+                              }
+                              className="cell-input w-full h-9.5 px-1.5 bg-transparent text-center text-[13px] tabular-nums font-medium text-slate-950 focus:outline-none"
+                            />
+                          ) : (
+                            <div className="h-9.5 px-1.5 flex items-center justify-center text-[12.5px] font-medium text-slate-600 select-none">
+                              {row.workPeak || '—'}
+                            </div>
+                          )}
+                        </td>
+
+                        {/* Row Actions (merged) */}
+                        {isFirstAct ? (
+                          <td
+                            rowSpan={span}
+                            className="border-b border-slate-300 px-1 align-middle"
+                          >
+                            <div className="flex items-center justify-center gap-0.5">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onDuplicateRow(row.id);
+                                }}
+                                title="Duplicate date row"
+                                className="p-1 text-slate-600 hover:text-slate-950 hover:bg-slate-200 rounded transition-colors cursor-pointer"
+                              >
+                                <Copy className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onDeleteRow(row.id);
+                                }}
+                                disabled={rows.length <= 1}
+                                title="Delete date row"
+                                className="p-1 text-slate-600 hover:text-rose-700 hover:bg-rose-50 disabled:opacity-30 disabled:pointer-events-none rounded transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </td>
+                        ) : null}
+                      </tr>
+                    );
+                  })}
+                </React.Fragment>
+              );
+            })}
+          </tbody>
+
+          {/* Summary Footer Row */}
+          <tfoot className="sticky bottom-0 z-10 bg-slate-100 border-t-2 border-slate-400 text-[13.5px] tabular-nums">
+            <tr>
+              <td className="border-r border-slate-300 text-center text-slate-800 font-bold h-10">
+                Σ
+              </td>
+              <td className="border-r border-slate-300 px-2 font-bold text-slate-950">
+                Avg / Total
+              </td>
+              <td className="border-r border-slate-300 px-2 text-right font-bold text-emerald-950 bg-emerald-50/70">
+                {totals.avgGoal.toLocaleString()}
+              </td>
+              <td className="border-r border-slate-300 px-2 text-right font-bold text-emerald-950">
+                {totals.avgSteps.toLocaleString()}
+              </td>
+              <td className="border-r border-slate-300 px-2 text-right font-bold text-emerald-950">
+                {totals.totalKm}
+              </td>
+              <td className="border-r border-slate-300 px-2 text-right font-bold text-rose-950">
+                {totals.avgCal.toLocaleString()}
+              </td>
+              <td className="border-r border-slate-300 px-2 text-right font-bold text-sky-950 bg-sky-50/80">
+                {totals.totalIntensity} min
+              </td>
+              <td colSpan={8} className="px-3 text-[13px] font-medium text-slate-700">
+                Daily goal references top input & adapts automatically. Soft-shaded cells are read-only.
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      {/* Floating Eye Preview Button in bottom-right corner when editing spreadsheet on phone/tablet */}
+      {onCloseMobile && (
+        <button
+          type="button"
+          onClick={onCloseMobile}
+          aria-label="Preview phone dashboard"
+          title="View phone dashboard"
+          className="fixed bottom-5 right-5 z-[60] w-14 h-14 rounded-full bg-slate-900 hover:bg-emerald-700 text-white shadow-[0_12px_32px_rgba(15,23,42,0.35)] ring-2 ring-white/90 flex items-center justify-center transition-colors cursor-pointer"
+        >
+          <Eye className="w-6 h-6" />
+        </button>
+      )}
+    </section>
+  );
+};

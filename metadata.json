@@ -1,0 +1,6 @@
+{
+  "name": "PulseSheet Report Studio",
+  "description": "Spreadsheet-to-phone fitness dashboard report builder with live Garmin-style Steps, Calories Burned, and Intensity Minutes screens.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
