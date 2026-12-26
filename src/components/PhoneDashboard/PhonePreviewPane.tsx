@@ -582,12 +582,12 @@ export const PhonePreviewPane: React.FC<PhonePreviewPaneProps> = ({
 
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex-1 min-h-0 overflow-auto max-w-6xl w-full mx-auto flex justify-center items-start rounded-xl border border-white/10 bg-[#0A0A0C] p-3 sm:p-4"
+            className="flex-1 min-h-0 w-full max-w-6xl mx-auto flex items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-[#0A0A0C] p-2 sm:p-4"
           >
             <img
               src={previewDataUrl}
               alt={`Daily Fitness Report for ${formatGarminLongDate(selectedRow.date)}`}
-              className="w-full h-auto max-w-[1172px] rounded-lg shadow-2xl"
+              className="max-w-full max-h-full w-auto h-auto min-w-0 min-h-0 object-contain rounded-lg shadow-2xl"
             />
           </div>
         </div>

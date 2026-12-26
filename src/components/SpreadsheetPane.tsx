@@ -105,10 +105,32 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
   onDownloadReport,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const footerScrollRef = useRef<HTMLDivElement>(null);
   const [activeCell, setActiveCell] = useState<ActiveCell>({
     rowId: selectedRowId,
     colKey: 'steps',
   });
+
+  const renderColGroup = () => (
+    <colgroup>
+      <col className="w-[38px]" />
+      <col className="w-[164px]" />
+      <col className="w-[82px]" />
+      <col className="w-[78px]" />
+      <col className="w-[62px]" />
+      <col className="w-[82px]" />
+      <col className="w-[82px]" />
+      <col className="w-[96px]" />
+      <col className="w-[80px]" />
+      <col className="w-[80px]" />
+      <col className="w-[80px]" />
+      <col className="w-[72px]" />
+      <col className="w-[144px]" />
+      <col className="w-[66px]" />
+      <col className="w-[82px]" />
+      <col className="w-[62px]" />
+    </colgroup>
+  );
 
   const restingCalories = useMemo(() => calculateRestingCalories(profile), [profile]);
 
@@ -444,8 +466,16 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
       </div>
 
       {/* Scrollable Excel Grid */}
-      <div className="flex-1 min-h-0 overflow-auto sheet-scroll bg-white">
+      <div
+        onScroll={(e) => {
+          if (footerScrollRef.current) {
+            footerScrollRef.current.scrollLeft = e.currentTarget.scrollLeft;
+          }
+        }}
+        className="flex-1 min-h-0 overflow-auto sheet-scroll bg-white"
+      >
         <table className="w-full border-collapse table-fixed min-w-[1300px] text-[13.5px]">
+          {renderColGroup()}
           <thead className="sticky top-0 z-20 select-none">
             {/* Row 0: Excel Column Letters */}
             <tr className="bg-slate-200/75 text-[12px] font-bold text-slate-700">
@@ -1177,14 +1207,22 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
               );
             })}
           </tbody>
+        </table>
+      </div>
 
-          {/* Summary Footer Row */}
-          <tfoot className="sticky bottom-0 z-10 bg-slate-100 border-t-2 border-slate-400 text-[13.5px] tabular-nums">
+      {/* Pinned Spreadsheet Summary Footer (always anchored at bottom, horizontally synced) */}
+      <div
+        ref={footerScrollRef}
+        className="shrink-0 overflow-hidden bg-slate-100 border-t-2 border-slate-400"
+      >
+        <table className="w-full border-collapse table-fixed min-w-[1300px] text-[13.5px] tabular-nums">
+          {renderColGroup()}
+          <tbody>
             <tr>
               <td className="border-r border-slate-300 text-center text-slate-800 font-bold h-10">
                 Σ
               </td>
-              <td className="border-r border-slate-300 px-2 font-bold text-slate-950">
+              <td className="border-r border-slate-300 px-2 font-bold text-slate-950 whitespace-nowrap">
                 Avg / Total
               </td>
               <td className="border-r border-slate-300 px-2 text-right font-bold text-emerald-950 bg-emerald-50/70">
@@ -1205,11 +1243,11 @@ export const SpreadsheetPane: React.FC<SpreadsheetPaneProps> = ({
               <td className="border-r border-slate-300 px-2 text-right font-bold text-sky-950 bg-sky-50/80">
                 {totals.totalIntensity} min
               </td>
-              <td colSpan={8} className="px-3 text-[13px] font-medium text-slate-700">
+              <td colSpan={8} className="px-3 text-[12.5px] font-medium text-slate-700 truncate">
                 Active calories follow the steps table; resting estimates 2,600–2,900 kcal from non-moving time.
               </td>
             </tr>
-          </tfoot>
+          </tbody>
         </table>
       </div>
 
